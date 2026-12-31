@@ -59,11 +59,12 @@ Where root causes have not been proven, they are stated as unknown or under inve
 - **Current understanding:** `duplex/mic.go` holds off overlap detection during the first 32 far-end frames while the filter adapts to the room path. Changing speaker volume, moving the Dot, or reflective surfaces affect cancellation quality. Thresholds were tuned on one unit/room and have not been broadly validated across rooms.
 - **Workarounds:** Keep `microphone.cancel: true` and avoid placing the Dot directly inside a resonant enclosure or tightly against walls.
 
-### 9. Speaker loudness limitations
-- **Status:** Hardware limitation (partially mitigated)
-- **Symptoms:** Full-duplex Muse replies can sound quieter than desired at lower steps or hit compression/limiting at maximum volume.
-- **Current understanding:** The Echo Dot 2 has a small internal speaker and a vendor limiter. Muse Dot applies TECHO5’s `media.Louder` compressor (+up to 8 dB) and an isolated top curve above step 16 (+8 dB limiter input at step 30), so further increases depend on the hardware limiter.
-- **Workarounds:** Set speaker volume near step 24–30 via voice (`dot.volume`) or TECHO5; Bluetooth/external speakers are untested with the isolated curve.
+### 9. Muse replies can sound too quiet at maximum volume
+
+- **Status** — Open. Speaker tuning is ongoing.
+- **Symptoms** — Replies may be easy to hear at a desk but difficult to hear from across the room, even at volume 30.
+- **Current understanding** — Muse Dot already boosts speech above volume 16 and uses a compressor to keep peaks under control. We’re testing how much louder replies can get without distortion or echo.
+- **Workaround** — Keep the Dot close to where you usually listen and away from competing audio sources.
 
 ### 10. Muse mobile notification behavior
 - **Status:** Upstream limitation

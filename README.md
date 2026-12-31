@@ -120,7 +120,9 @@ For implementation details, see the [wake word](wake/README.md), [standalone run
 
 ## Known Limitations
 
-Key limitations include background conversations causing unwanted interruptions, no speaker identification, occasional wake misses or false triggers (e.g., “Hey news”), occasional final-word clipping or call drops, variable cloud latency, AEC/speaker loudness physical limits, phone-based action approvals, and dependence on Muse cloud availability and pinned SDK/TECHO5 revisions.
+**Muse replies can still sound too quiet at maximum volume.** Speaker tuning is ongoing.
+
+Other limitations include background conversations causing unwanted interruptions, no speaker identification, occasional wake misses or false triggers (e.g., “Hey news”), occasional final-word clipping or call drops, variable cloud latency, occasional speaker echo, phone-based action approvals, and dependence on Muse cloud availability and pinned SDK/TECHO5 revisions.
 
 See [docs/known-issues.md](docs/known-issues.md) for the full categorized list with symptoms, current understanding, and workarounds.
 
