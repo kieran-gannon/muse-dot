@@ -58,6 +58,9 @@ cat /etc/resolv.conf >"root/etc/resolv.conf.$mode"
 chmod 644 "root/etc/resolv.conf.$mode"
 mv "root/etc/resolv.conf.$mode" root/etc/resolv.conf
 export SSL_CERT_FILE=/etc/muse-ca.pem SSL_CERT_DIR=/etc/no-ca-dir
+if [ "$mode" != check ]; then
+  export MUSE_LOG_MAX_BYTES=262144
+fi
 
 if [ "$mode" = duplex ]; then
   touch /run/muse-duplex.enabled

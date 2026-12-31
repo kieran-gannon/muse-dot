@@ -190,6 +190,11 @@ if [ -f "$BACKUP_DIR/site-dot_audio.py.before" ]; then
   chmod 644 "$CHROOT/usr/lib/python3.14/site-packages/dot_audio.py.rollback-new"
   mv "$CHROOT/usr/lib/python3.14/site-packages/dot_audio.py.rollback-new" "$CHROOT/usr/lib/python3.14/site-packages/dot_audio.py"
 fi
+if [ -f "$BACKUP_DIR/dot_runtime.py.before" ]; then
+  cp "$BACKUP_DIR/dot_runtime.py.before" "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py.rollback-new"
+  chmod 644 "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py.rollback-new"
+  mv "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py.rollback-new" "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py"
+fi
 if [ -f "$BACKUP_DIR/duplex-dot_audio.py.before" ]; then
   cp "$BACKUP_DIR/duplex-dot_audio.py.before" "$CHROOT/opt/muse-duplex/dot_audio.py.rollback-new"
   chmod 644 "$CHROOT/opt/muse-duplex/dot_audio.py.rollback-new"

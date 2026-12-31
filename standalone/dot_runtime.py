@@ -1,7 +1,116 @@
 """Run inside the Dot's private Alpine root. No host shell or file tools."""
 import os
+import stat
 import sys
+import threading
+import time
 from pathlib import Path
+
+
+class BoundedLogWriter:
+    """In-process bounded writer keeping append-only /run logs under max_bytes.
+
+    Zero extra processes or background threads. When a write would push the log
+    past max_bytes, truncates in place and retains a short tail of recent output.
+    """
+
+    def __init__(self, fd, max_bytes, tail_bytes=None):
+        if max_bytes <= 0:
+            raise ValueError("max_bytes must be positive")
+        self.fd = fd
+        self.max_bytes = max_bytes
+        self.tail_bytes = min(32768, max_bytes // 4) if tail_bytes is None else min(tail_bytes, max_bytes // 2)
+        self.lock = threading.Lock()
+        self.tail = bytearray()
+        self.truncations = 0
+        self.dropped = 0
+        self.disabled = False
+        self.encoding = "utf-8"
+        self.errors = "replace"
+        try:
+            self.size = os.fstat(fd).st_size
+        except OSError:
+            self.size = 0
+
+    def _write_all(self, data):
+        view = memoryview(data)
+        while view:
+            written = os.write(self.fd, view)
+            if written <= 0:
+                break
+            view = view[written:]
+
+    def write(self, text):
+        if not text:
+            return 0
+        data = text.encode(self.encoding, self.errors) if isinstance(text, str) else bytes(text)
+        with self.lock:
+            if self.disabled:
+                self.dropped += len(data)
+                return len(text)
+            if self.tail_bytes > 0:
+                self.tail.extend(data[-self.tail_bytes:])
+                if len(self.tail) > self.tail_bytes:
+                    del self.tail[:-self.tail_bytes]
+            try:
+                if self.size + len(data) > self.max_bytes:
+                    self.truncations += 1
+                    self.dropped += self.size
+                    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    marker = (
+                        f"[muse-log] truncated at {ts} "
+                        f"(cap={self.max_bytes}, count={self.truncations}, dropped={self.dropped})\n"
+                    ).encode("ascii")
+                    keep = max(0, self.max_bytes - len(marker))
+                    tail = bytes(self.tail[-keep:]) if keep else b""
+                    payload = marker + tail
+                    os.ftruncate(self.fd, 0)
+                    self._write_all(payload)
+                    self.size = len(payload)
+                else:
+                    self._write_all(data)
+                    self.size += len(data)
+            except OSError:
+                self.disabled = True
+                self.dropped += len(data)
+        return len(text)
+
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return False
+
+    def writable(self):
+        return True
+
+    def fileno(self):
+        return self.fd
+
+
+def install_bounded_logs(env=None):
+    """Wrap stdout/stderr when MUSE_LOG_MAX_BYTES is set and fd 1 is a regular file."""
+    environ = os.environ if env is None else env
+    raw = (environ.get("MUSE_LOG_MAX_BYTES") or "").strip()
+    if not raw.isascii() or not raw.isdigit():
+        return None
+    limit = int(raw)
+    if limit <= 0:
+        return None
+    try:
+        st = os.fstat(1)
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    writer = BoundedLogWriter(1, limit)
+    sys.stdout = writer
+    sys.stderr = writer
+    return writer
 
 
 def drop_privileges():
@@ -35,6 +144,8 @@ def controls():
 
 def main(mode):
     drop_privileges()
+    if mode != "check":
+        install_bounded_logs()
     import logging
     from musegadget import config, identity, tls
     from musegadget.service import run_service

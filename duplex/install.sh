@@ -95,15 +95,17 @@ fi
 ECHOD_SHA="$(sha256sum "$ECHOD_BIN" | awk '{ print $1 }')"
 DUPLEX_SHA="$(sha256sum "$REPO_ROOT/duplex/duplex.py" | awk '{ print $1 }')"
 AUDIO_SHA="$(sha256sum "$REPO_ROOT/standalone/dot_audio.py" | awk '{ print $1 }')"
+RUNTIME_SHA="$(sha256sum "$REPO_ROOT/standalone/dot_runtime.py" | awk '{ print $1 }')"
 RUN_SHA="$(sha256sum "$REPO_ROOT/standalone/run" | awk '{ print $1 }')"
 ROLLBACK_SHA="$(sha256sum "$REPO_ROOT/standalone/rollback.sh" | awk '{ print $1 }')"
 
 echo "=== Local artifact checksums ==="
-echo "  echod-duplex: $ECHOD_SHA"
-echo "  duplex.py:    $DUPLEX_SHA"
-echo "  dot_audio.py: $AUDIO_SHA"
-echo "  run:          $RUN_SHA"
-echo "  rollback.sh:  $ROLLBACK_SHA"
+echo "  echod-duplex:   $ECHOD_SHA"
+echo "  duplex.py:      $DUPLEX_SHA"
+echo "  dot_audio.py:   $AUDIO_SHA"
+echo "  dot_runtime.py: $RUNTIME_SHA"
+echo "  run:            $RUN_SHA"
+echo "  rollback.sh:    $ROLLBACK_SHA"
 if [ -f "$HEY_MUSE_BIN" ]; then
   echo "  hey-muse:     $(sha256sum "$HEY_MUSE_BIN" | awk '{ print $1 }') (verified if matching)"
 fi
@@ -221,9 +223,10 @@ trap 'rm -rf "$TMP_STAGE"' EXIT
 cp "$ECHOD_BIN" "$TMP_STAGE/echod-duplex"
 cp "$REPO_ROOT/duplex/duplex.py" "$TMP_STAGE/duplex.py"
 cp "$REPO_ROOT/standalone/dot_audio.py" "$TMP_STAGE/dot_audio.py"
+cp "$REPO_ROOT/standalone/dot_runtime.py" "$TMP_STAGE/dot_runtime.py"
 cp "$REPO_ROOT/standalone/run" "$TMP_STAGE/run"
 cp "$REPO_ROOT/standalone/rollback.sh" "$TMP_STAGE/rollback.sh"
-(cd "$TMP_STAGE" && sha256sum echod-duplex duplex.py dot_audio.py run rollback.sh > SHA256SUMS)
+(cd "$TMP_STAGE" && sha256sum echod-duplex duplex.py dot_audio.py dot_runtime.py run rollback.sh > SHA256SUMS)
 
 echo "=== Staging payload on Dot ==="
 "${SSH_CMD[@]}" 'umask 077; test ! -L /data/rootdot/muse-stage || { echo "ERROR: symlink at muse-stage"; exit 1; }; rm -rf /data/rootdot/muse-stage; mkdir -m 700 -p /data/rootdot/muse-stage'
@@ -357,8 +360,12 @@ chmod 644 "$CHROOT/opt/muse-duplex/duplex.py.new"
 chown 0:0 "$CHROOT/opt/muse-duplex/duplex.py.new"
 mv "$CHROOT/opt/muse-duplex/duplex.py.new" "$CHROOT/opt/muse-duplex/duplex.py"
 
-chown 0:0 "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py" \
-          "$CHROOT/usr/lib/python3.14/site-packages/voice.py"
+cp "$STAGE/dot_runtime.py" "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py.new"
+chmod 644 "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py.new"
+chown 0:0 "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py.new"
+mv "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py.new" "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py"
+
+chown 0:0 "$CHROOT/usr/lib/python3.14/site-packages/voice.py"
 chown -R 0:0 "$CHROOT/etc/musegadget/commands.d"
 chmod 755 "$CHROOT/etc/musegadget/commands.d"
 chmod 644 "$CHROOT/etc/musegadget/commands.d"/*.json

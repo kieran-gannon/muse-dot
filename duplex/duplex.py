@@ -11,6 +11,7 @@ if __name__ == "__main__":
     sys.path.insert(0, "/opt/muse-duplex")
     import dot_runtime
     dot_runtime.drop_privileges()
+    dot_runtime.install_bounded_logs()
 
 from musegadget.voice_call import VoiceCall, ResponseStarted
 import dot_audio
