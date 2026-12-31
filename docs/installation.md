@@ -1,8 +1,8 @@
 # Installation
 
-This guide covers building and installing Muse Dot from a rooted **Echo Dot 2 (Biscuit, `RS03QR`)** running TECHO5 Dot through permanent full-duplex operation.
+This guide covers building and installing Muse Dot from a rooted **Echo Dot 2 (Biscuit, `RS03QR`)** running TECHO5 Dot through the first continuous call.
 
-> **Existing Muse Dot?** Skip the fresh-install sections—they generate new credentials. Go directly to [Upgrade to permanent full-duplex](#upgrade-to-permanent-full-duplex) or [upgrading.md](upgrading.md).
+> **Existing Muse Dot?** Skip the fresh-install sections—they generate new credentials. Go directly to [Upgrade to persistent conversation mode](#upgrade-to-persistent-conversation-mode) or [upgrading.md](upgrading.md).
 
 ## Phase 1: Install TECHO5 Dot Firmware
 
@@ -171,9 +171,9 @@ rmdir "$T"
 
 Verify standalone operation (`Hey Muse`, Action button, 1-minute timer, local time) with the pairing host powered off.
 
-## Upgrade to Permanent Full-Duplex
+## Upgrade to Persistent Conversation Mode
 
-From the repository root on your build machine, build the full-duplex daemon, run tests, dry-run the installer, and install permanently:
+From the repository root on your build machine, build the continuous-call daemon, run tests, dry-run the installer, and install permanently:
 
 ```bash
 MUSE_DUPLEX=1 python3 wake/build-daemon.py
@@ -201,8 +201,8 @@ What `duplex/install.sh` does:
 
 Power off the pairing host and confirm:
 
-1. Saying **Hey Muse** triggers the tone and opens a continuous full-duplex call.
-2. Interrupting mid-reply stops playback and answers the new question.
+1. Saying **Hey Muse** triggers the tone and opens a continuous call.
+2. Speak during a reply and check that playback continues. Wait half a second after the reply, then ask a follow-up without another wake word.
 3. Saying goodbye ends the call (`remote_stop` in `/run/muse-duplex.log`).
 4. Setting a 1-minute timer rings locally and stops with the Action button.
 5. After a controlled `reboot`, SSH, NTP, `echod`, `hey-muse`, `link`, `voice`, and `duplex` return automatically with `0` bind mounts on `/usr/local/bin/echod`.

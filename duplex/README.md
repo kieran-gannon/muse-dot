@@ -1,10 +1,10 @@
-# Full-Duplex Voice Bridge (`duplex/`)
+# Continuous Voice Bridge (`duplex/`)
 
-This directory contains the permanent full-duplex Meta Muse bridge for Echo Dot 2 (Biscuit, `RS03QR`):
+The Echo Dot 2 (Biscuit, `RS03QR`) uses half-duplex by default. Wait about half a second after Muse finishes, then speak again. See [conversation mode](../docs/configuration.md#conversation-mode) to opt into experimental full-duplex.
 
 - `duplex.py` — Private `AF_UNIX` server (`/run/musegadget/duplex.sock`, `SO_PEERCRED` UID `0`, `flock` single-instance lock on `/run/musegadget/duplex.lock`) running one continuous Muse `VoiceCall` per wake.
 - `mic.go` — Pre-leveler residual tap pausing AEC adaptation on likely overlapping speech.
-- `voice.go` — Full-duplex TECHO5 voice handler, post-leveler speech gate (80 ms lookback), compressor (`media.Louder`), and isolated top-end speaker curve hook.
+- `voice.go` — Continuous-call TECHO5 voice handler, post-leveler speech gate (80 ms lookback), compressor (`media.Louder`), and isolated top-end speaker curve hook.
 - `install.sh` — Reproducible upgrade installer with preflight checks, underlying on-flash backup verification, BusyBox `init` supervision, and automatic rollback on failure.
 - `mic_test.go`, `voice_test.go`, `test_duplex.py` — Unit tests.
 

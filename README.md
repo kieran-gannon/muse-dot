@@ -2,13 +2,13 @@
 
 Run Meta Muse directly on a rooted **2nd-generation Amazon Echo Dot (Biscuit, RS03QR)** with [TECHO5](https://github.com/HuskerMinion/techo5-dot) firmware.
 
-Say **“Hey Muse”**, wait for the tone, and ask your question. You can ask follow-ups or interrupt a reply without repeating the wake word. The Dot handles timers, alarms, and speaker volume locally.
+Say **“Hey Muse”**, wait for the tone, and ask your question. Wait about half a second after Muse finishes speaking, then ask your next question without repeating the wake word. The Dot handles timers, alarms, and speaker volume locally.
 
 ## Tips for the Best Experience
 
 * **Say “goodbye” when you’re done**, especially if other people are talking. Muse can pick up nearby conversations and keep answering after you’ve walked away. If the light ring stays on, press the **Action** button to end the call.
-* **Wait for the tone only at the start.** Once the call is open, just keep talking. For example, ask “What’s the weather tomorrow?” and then “How about Saturday?”
-* **Keep the Dot close to where you talk** and away from TVs or other speakers. Muse can’t tell your voice apart from someone else’s. If you need to interrupt a reply, speak clearly from nearby.
+* **Wait for the tone only at the start.** Take turns speaking. For example, ask “What’s the weather tomorrow?” and then “How about Saturday?”
+* **Keep the Dot close to where you talk** and away from TVs or other speakers. Muse can’t tell your voice apart from someone else’s. The Action button ends the call immediately.
 * **Choose a plan that fits your usage.** I recommend **Muse Power** for frequent conversations. A free account should work too if it has voice and SDK access, though I haven’t tested that setup.
 * **Check the Muse app for approvals.** If a request like sending an email seems stuck, Muse may be waiting for you to approve it on your phone.
 
@@ -31,7 +31,7 @@ A consolidated fresh-install walkthrough exists, but the current working device 
 
 * **Standalone on-device operation:** Runs the Meta Muse Linux SDK, voice bridge, wake detector, and local control commands directly on the Echo Dot 2 inside an isolated Alpine ARMv7 root (`chroot`), dropped to an unprivileged account (`UID 23170`, `GID 23170`, `inet` group `3003`).
 * **Official “Hey Muse” wake word:** Runs the Muse SDK’s native ExecuTorch runner (`hey-muse`) locally on ARMv7 as an unprivileged child process (`UID 23171`).
-* **Full-duplex conversation:** Keeps one Muse voice call open after activation—supporting follow-up questions, speaking over replies to interrupt, and spoken goodbye hangup (`remote_stop`).
+* **Half-duplex by default.** One call stays open for follow-ups. Muse ignores speech during replies to reduce echo and unwanted interruptions. [Full-duplex remains experimental](docs/configuration.md#conversation-mode).
 * **Adaptive background speech filtering & echo cancellation:** Pairs TECHO5’s built-in acoustic echo canceller (7-microphone mix + hardware speaker reference) with a pre-leveler residual tap and post-leveler speech gate to reduce self-triggering and low-level background interruptions.
 * **Enhanced speaker output:** Uses TECHO5’s peak-limited speech compressor (+up to 8 dB lift) and an isolated top-end speaker curve during Muse playback above volume step 16 without altering alarms or other audio.
 * **Local alarms, timers, and controls:** Exposes five allowlisted commands (`dot.alarm`, `dot.timer`, `dot.list`, `dot.cancel`, `dot.volume`) to Muse while rejecting shell and file execution commands.
@@ -81,13 +81,13 @@ BusyBox `init` supervises `echod`, `link`, `voice`, and `duplex` directly in the
 1. **Install TECHO5 Dot** on a compatible Echo Dot 2 following the upstream [TECHO5 Dot guide](https://github.com/HuskerMinion/techo5-dot). Keep a recovery backup.
 2. **Build and install standalone Muse Dot** following [docs/installation.md](docs/installation.md).
 3. **Pair once** on a dedicated, clean Bluetooth LE Linux host using [docs/pairing.md](docs/pairing.md), then transfer pairing state to the Dot over SSH.
-4. **Upgrade to permanent full-duplex** with the reproducible installer:
+4. **Upgrade to continuous calls** with the reproducible installer:
    ```sh
    MUSE_DUPLEX=1 python3 wake/build-daemon.py
    ./duplex/install.sh root@dot.local --dry-run
    ./duplex/install.sh root@dot.local
    ```
-5. **Verify** wake detection, full-duplex interruption, timers, alarms, and a controlled reboot.
+5. **Verify** wake detection, follow-up questions, timers, alarms, and a controlled reboot.
 
 ## Documentation
 
@@ -96,7 +96,7 @@ BusyBox `init` supervises `echod`, `link`, `voice`, and `duplex` directly in the
 | [Getting Started](docs/getting-started.md) | End-to-end overview and prerequisites |
 | [Hardware](docs/hardware.md) | Supported device, firmware, and build machine specs |
 | [Architecture](docs/architecture.md) | Process layout, audio pipeline, IPC, and resource usage |
-| [Installation](docs/installation.md) | Step-by-step standalone and permanent full-duplex install |
+| [Installation](docs/installation.md) | Install the standalone runtime and enable continuous calls |
 | [Pairing](docs/pairing.md) | One-time BLE pairing and credential migration |
 | [Configuration](docs/configuration.md) | Timezone, wake/audio settings, persistent flags, init entries |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnostics for wake, voice, controls, boot, and logs |
@@ -109,19 +109,19 @@ BusyBox `init` supervises `echod`, `link`, `voice`, and `duplex` directly in the
 | [Licensing & Attribution](docs/licensing.md) | Upstream licenses, asset provenance and credits |
 | [Release Notes (v0.1.0)](docs/release-notes-v0.1.0.md) | Features, limitations and upgrade instructions |
 
-For implementation details, see the [wake word](wake/README.md), [standalone runtime](standalone/README.md), and [full-duplex](duplex/README.md) guides.
+For implementation details, see the [wake word](wake/README.md), [standalone runtime](standalone/README.md), and [voice bridge](duplex/README.md) guides.
 
 ## Privacy & Security Highlights
 
 * Audio is streamed to Meta Muse in the cloud once activated; no raw room audio or transcripts are written by Muse Dot’s bridges.
-* In full-duplex mode, the LED ring stays in the listening state and nearby room speech or residual echo may reach Muse until the call ends (6 s initial speech timeout, 20 s idle timeout, 30 min max).
+* The light ring stays on throughout the call. Nearby speech can reach Muse between replies (6 s initial speech timeout, 20 s idle timeout, 30 min max).
 * The Muse executor is locked to five local Dot commands and rejects shell/file execution. Anyone who can speak to the Dot or access the paired Muse account can invoke those controls.
 * Never commit credentials, pairing state, `state.json`, keys, logs, or audio recordings. See [docs/privacy-and-security.md](docs/privacy-and-security.md) and [SECURITY.md](SECURITY.md).
 
 ## Known Issues
 
 * Muse replies can sound too quiet even at maximum volume. Speaker tuning is ongoing.
-* Background conversations can interrupt Muse or prompt an unintended reply.
+* Nearby speech can prompt an unintended reply while Muse is listening.
 * You may need to say “Hey Muse” more than once.
 * Calls can occasionally drop or cut off the last word of a reply.
 

@@ -8,7 +8,7 @@ This directory holds the on-device Python runtime, BusyBox `init` supervisor, pr
 - `dot_audio.py` — Loopback HTTP streaming voice backend (`127.0.0.1:8792`) and shared `connected()` Muse link context manager.
 - `configure.py` — Generates fresh-install `state.json`, `device.json`, `device.token`, and `voice.key` in a private staging directory.
 - `provision.sh` — Creates chroot device nodes, `muse` account (`23170`), and `etc/muse-dot-controls.conf`.
-- `LIVE.md`, `live.go`, `live.py`, `live_settings.go`, `live_test.go`, `test_live.py` — Archived five-turn half-duplex prototype (disabled in standard and full-duplex deployments).
+- `LIVE.md`, `live.go`, `live.py`, `live_settings.go`, `live_test.go`, `test_live.py` — Archived five-turn half-duplex prototype (disabled in standard and continuous-call deployments).
 - `test_runtime.py`, `test_configure.py` — Unit tests.
 
 ## Documentation

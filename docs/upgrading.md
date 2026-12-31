@@ -1,6 +1,6 @@
 # Upgrading
 
-## Upgrading from Standalone Hey Muse to Full-Duplex
+## Upgrading from Standalone Hey Muse to Continuous Calls
 
 If you already have a working standalone Muse Dot (with `hey_muse`, `brain.llm=http://127.0.0.1:8792`, `microphone.cancel=true`, and paired Muse credentials), **do not** rerun the fresh-install credential generation steps.
 
@@ -46,7 +46,7 @@ Before bumping any pinned revision:
 
 ## Upgrading from `v0.1.0` to `v0.1.1` (Runtime-Only, Recommended)
 
-`v0.1.1` changes only shell scripts and Python runtime code—**no `echod` or `hey-muse` rebuild and no reboot are required**. On an existing `v0.1.0` permanent full-duplex Dot:
+`v0.1.1` changes only shell scripts and Python runtime code—**no `echod` or `hey-muse` rebuild and no reboot are required**. For an existing `v0.1.0` installation with continuous calls enabled:
 
 ```sh
 ./duplex/install.sh root@dot.local --runtime-only --dry-run
@@ -60,7 +60,7 @@ Some early backups kept the build machine's ownership on Python files. The insta
 What `--runtime-only` does:
 1. Validates all sensitive file ownership/permissions, non-symlink status, `state.json`, free space (`>= 20 MB`), on-flash `echod` (0 bind mounts), and no ringing alarm/timer (passing `device.token` over `stdin`).
 2. Leaves `/data/rootdot/muse-rollback/` (original standalone backup), `echod`, `hey-muse`, and `/etc/inittab` **completely untouched** and verifies `/data/rootdot/muse-rollback/SHA256SUMS` remains valid.
-3. Captures a complete, checksum-verified snapshot of the currently working full-duplex runtime into `/data/rootdot/muse-runtime-rollback/` (`0700`, `0:0`, ~30 KB) and validates it with `rollback.sh --runtime --dry-run` before mutating anything.
+3. Captures a complete, checksum-verified snapshot of the currently working continuous-call runtime into `/data/rootdot/muse-runtime-rollback/` (`0700`, `0:0`, ~30 KB) and validates it with `rollback.sh --runtime --dry-run` before mutating anything.
 4. Atomically pauses `enabled` → `.enabled.upgrade-hold`, installs the new supervisor before stopping verified `link`, `voice`, and `duplex` processes, replaces the Python files individually, clears stale backoff files, and releases `.enabled.upgrade-hold` → `enabled`.
 5. Waits for BusyBox `init` to respawn **new** PIDs for all three services and verifies:
    - `MUSE_LOG_MAX_BYTES=262144` in `/proc/<pid>/environ` for `link`, `voice`, and `duplex`.

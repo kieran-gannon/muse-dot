@@ -4,7 +4,7 @@
 
 - **Local wake detection:** Audio is processed continuously on-device by `hey-muse` (`UID 23171`). Raw microphone audio is not sent to the cloud while idle.
 - **Active voice sessions:** Once triggered by “Hey Muse” (or the Action button), speech streams over TLS / Noise to Meta Muse’s cloud. A false wake (such as “Hey news”) can send unintended room speech to Muse.
-- **Full-duplex exposure:** During an open full-duplex call, the LED ring stays in the listening state and room speech (including background conversations and residual echo) may reach Muse until the call ends (6 s initial speech timeout, 20 s idle timeout, 30 min max).
+- **Open microphone.** The default half-duplex mode captures audio locally throughout a call. The SDK discards input during audible playback and a short settling period. In experimental full-duplex mode, the LED ring stays in the listening state and room speech (including background conversations and residual echo) may reach Muse until the call ends (6 s initial speech timeout, 20 s idle timeout, 30 min max).
 - **Zero local audio/transcript storage:** Neither `duplex.py` nor `dot_runtime` writes raw room audio or transcripts to disk. Logs record only lifecycle events and aggregate frame/gate counts.
 - **Physical mute switch:** Hardware/TECHO5 mute stops duplex capture immediately.
 - **Session takeover:** Opening a Muse voice call on the Dot can replace an active Muse call on your phone.

@@ -1,6 +1,6 @@
 # Getting Started
 
-Muse Dot turns a rooted 2nd-generation Amazon Echo Dot (Biscuit, `RS03QR`) running TECHO5 into a standalone, full-duplex Meta Muse voice assistant.
+Muse Dot turns a rooted 2nd-generation Amazon Echo Dot (Biscuit, `RS03QR`) running TECHO5 into a standalone Meta Muse voice assistant.
 
 ## End-to-End Journey
 
@@ -8,8 +8,8 @@ Muse Dot turns a rooted 2nd-generation Amazon Echo Dot (Biscuit, `RS03QR`) runni
 2. **Understand the architecture:** Muse Dot runs everything locally on the Dot inside an unprivileged Alpine ARMv7 `chroot`, supervised by BusyBox `init`. No mini PC, Home Link, or Tailscale is needed for normal operation. See [architecture.md](architecture.md).
 3. **Build and install standalone Muse Dot:** Compile the pinned `hey-muse` wake runner and patched `echod` daemon, prepare the Alpine chroot, and install the standalone services. See [installation.md](installation.md).
 4. **Pair once over Bluetooth LE:** Pair on a dedicated, clean BLE-capable Linux host and migrate pairing state to the Dot over SSH. See [pairing.md](pairing.md).
-5. **Upgrade to permanent full-duplex:** Build `echod-duplex` and run `./duplex/install.sh` to install permanently on flash with BusyBox supervision, crash recovery, and verified rollback backups. See [installation.md#upgrade-to-permanent-full-duplex](installation.md#upgrade-to-permanent-full-duplex).
-6. **Configure and verify:** Adjust timezone or wake/speaker settings if needed ([configuration.md](configuration.md)), test wake, interruption, timers, alarms, and a controlled reboot.
+5. **Upgrade to persistent conversation mode:** Build `echod-duplex` and run `./duplex/install.sh` to install permanently on flash with BusyBox supervision, crash recovery, and verified rollback backups. See [installation.md#upgrade-to-persistent-conversation-mode](installation.md#upgrade-to-persistent-conversation-mode).
+6. **Configure and verify:** Adjust timezone or wake/speaker settings if needed ([configuration.md](configuration.md)), test wake, follow-ups, timers, alarms, and a controlled reboot.
 
 ## Prerequisites Checklist
 
