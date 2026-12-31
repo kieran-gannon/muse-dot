@@ -1,0 +1,16 @@
+{
+  "description": "Set the Muse Echo Dot speaker volume on explicit request. Report the applied percentage. Does not change alarm volume.",
+  "timeout_ms": 18000,
+  "exec": [
+    "/usr/bin/python3",
+    "-I",
+    "/usr/local/lib/muse-dot/dot.py",
+    "volume"
+  ],
+  "required": {
+    "percent": {
+      "type": "integer",
+      "description": "Absolute speaker volume from 0 to 100."
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "description": "Read current America/New_York local time, active managed Echo Dot alarms and timers, remaining seconds, and ringing status. Use before cancellation.",
+  "timeout_ms": 18000,
+  "exec": [
+    "/usr/bin/python3",
+    "-I",
+    "/usr/local/lib/muse-dot/dot.py",
+    "list"
+  ]
+}

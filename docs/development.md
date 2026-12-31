@@ -1,0 +1,68 @@
+# Development & Testing
+
+## Repository Layout
+
+| Path | Description |
+| --- | --- |
+| `native/` | Pinned TECHO5 patch (`techo5.patch`), overlay Go files (HTTP adapter, durable config, timers/alarms), `LICENSE`, and `NOTICE` |
+| `wake/` | Official `hey-muse` ARMv7 build script (`build-arm.sh`), Go backend (`muse.go`), C pipe runner (`runner.c`), and pinned daemon builder (`build-daemon.py`) |
+| `duplex/` | Full-duplex Python bridge (`duplex.py`), Go mic/voice overlays (`mic.go`, `voice.go`), reproducible installer (`install.sh`), and unit tests |
+| `standalone/` | BusyBox supervisor (`run`), rollback script (`rollback.sh`), `dot_runtime.py`, `dot_audio.py`, `configure.py`, `provision.sh`, tests, and archived 5-turn prototype (`LIVE.md`, `live.*`) |
+| `controls/` | Five allowlisted Muse gadget command definitions (`commands/*.json`), `dot.py`, schema generator (`define.py`), tests, and archived Tailscale gateway (`gateway.go`, `install.sh`) |
+| `voice.py`, `test_voice.py` | Loopback HTTP streaming voice server and tests |
+| `probe.py` | USB serial console diagnostic helper (`/dev/ttyACM0`) |
+| `legacy/` | Archived earlier mini-PC text/voice prototypes (`legacy/README.md`, `legacy/mini-pc.md`) — requires private sibling `../rootdot` tree |
+
+## Running Local Tests
+
+All tests use simulated inputs and require no live Muse account or Echo Dot.
+
+### Python Tests
+
+Install the pinned Meta Muse Gadget SDK (or place it in a virtualenv) and run from the repository root:
+
+```sh
+python -m unittest test_voice
+python -m unittest discover -s controls
+PYTHONPATH=standalone python -m unittest discover -s standalone
+PYTHONPATH=standalone python -m unittest discover -s duplex
+```
+
+### Go Tests (TECHO5 Overlays)
+
+After running `MUSE_DUPLEX=1 python3 wake/build-daemon.py` (which creates `local/ww/techo5` and `local/ww/duplex.json`):
+
+```sh
+(cd local/ww/techo5/echod && CGO_ENABLED=0 go test -tags dot \
+  -overlay="$(realpath ../../duplex.json)" \
+  ./internal/hardware/speaker ./internal/hardware/mic \
+  ./internal/feature/{voice,wakeword,rootdot,alarm,timer,detect})
+```
+
+### Shell Syntax Checks
+
+```sh
+sh -n standalone/run standalone/rollback.sh standalone/provision.sh
+bash -n duplex/install.sh wake/build-arm.sh
+```
+
+## Building Variants
+
+`wake/build-daemon.py` clones TECHO5 at commit `7fb1631b3c5760fb09edf8d9526edd33a784d856`, verifies it matches `native/techo5.patch` and `native/overlay/`, and builds into `local/ww/`:
+
+- Standard Hey Muse (no duplex): `python3 wake/build-daemon.py` → `local/ww/echod`
+- Five-turn half-duplex trial (archived): `MUSE_LIVE=1 python3 wake/build-daemon.py` → `local/ww/echod-live`
+- Full-duplex (production): `MUSE_DUPLEX=1 python3 wake/build-daemon.py` → `local/ww/echod-duplex`
+
+## Permanent vs. Temporary Testing Workflows
+
+- **Permanent deployment (recommended):** Use `./duplex/install.sh` (see [installation.md](installation.md)). Installs directly on flash with zero bind mounts, BusyBox supervision, verified backups, and automatic rollback.
+- **Temporary experiments (developers only):**
+  - Keep a recovery shell open and verify no alarm/timer is ringing or imminent.
+  - Temporary bind mounts (`mount -o bind /run/test/echod /usr/local/bin/echod`) live in tmpfs and disappear on reboot. **Never stack multiple bind mounts**—unmount the previous layer before mounting a new one, and clean up `/run/test` copies so `/run` tmpfs stays healthy.
+  - Always check the *underlying* on-flash binary before saving rollback backups.
+  - The archived 5-turn live trial lives in [standalone/LIVE.md](../standalone/LIVE.md) and is disabled in standard and full-duplex builds.
+
+## Legacy Files
+
+`install-voice.sh`, `controls/install.sh`, `controls/gateway.go`, and everything under `legacy/` belong to earlier mini-PC architectures and are kept only for reference. They are not used in standalone or full-duplex deployments.

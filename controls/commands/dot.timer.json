@@ -1,0 +1,22 @@
+{
+  "description": "Start a local audible countdown timer on the Muse Echo Dot when asked. Confirm only after success.",
+  "timeout_ms": 18000,
+  "exec": [
+    "/usr/bin/python3",
+    "-I",
+    "/usr/local/lib/muse-dot/dot.py",
+    "timer"
+  ],
+  "required": {
+    "seconds": {
+      "type": "integer",
+      "description": "Duration in seconds, 1 to 86400."
+    }
+  },
+  "optional": {
+    "label": {
+      "type": "string",
+      "description": "Optional short spoken name."
+    }
+  }
+}

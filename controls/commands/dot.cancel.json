@@ -1,0 +1,20 @@
+{
+  "description": "Cancel one pending Echo Dot timer or alarm explicitly requested by the user. First use dot.list. Ask which one if ambiguous. Cannot silence ringing.",
+  "timeout_ms": 18000,
+  "exec": [
+    "/usr/bin/python3",
+    "-I",
+    "/usr/local/lib/muse-dot/dot.py",
+    "cancel"
+  ],
+  "required": {
+    "id": {
+      "type": "string",
+      "description": "Exact id from dot.list."
+    },
+    "revision": {
+      "type": "integer",
+      "description": "Exact revision from dot.list."
+    }
+  }
+}

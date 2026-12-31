@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a reproducible problem with Muse Dot
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy check:** Never paste `sdk_token`, `pairing.json`, `identity.json`, `voice.key`, `device.token`, `state.json`, SSH keys, private IPs/hostnames, audio recordings, or transcripts. Redact logs before submitting.
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware and firmware
+      description: Echo Dot model (e.g. Biscuit RS03QR), TECHO5 version/commit, and kernel (`uname -r`)
+      placeholder: "RS03QR, TECHO5 7fb1631, Linux 3.18.19-bt"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Muse Dot commit or mode
+      description: Commit hash and mode (standalone, permanent full-duplex, or temporary trial)
+      placeholder: "v0.1.0 / commit hash, permanent full-duplex"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly, including whether it reproduces after a reboot or on the Action button / 8792 fallback.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Say "Hey Muse"
+        2. Ask ...
+        3. Interrupt ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs (optional)
+      description: Relevant lines only from `/run/muse-duplex.log`, `/run/muse-voice.log`, or `echod.log` (grep `wake word ready|duplex`). Remove any private hostnames, IPs, or personal data.
+      render: shell
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Redaction confirmation
+      options:
+        - label: I confirmed this report contains no credentials, pairing files, private audio, transcripts, or personal network details.
+          required: true

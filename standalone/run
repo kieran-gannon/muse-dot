@@ -1,0 +1,67 @@
+#!/bin/sh
+set -eu
+cd /data/rootdot/muse
+umask 077
+mode=${1:-}
+case "$mode" in
+  check|link|voice|duplex) ;;
+  *) echo "usage: $0 {check|link|voice|duplex}" >&2; exit 2 ;;
+esac
+
+if [ "$mode" != check ]; then
+  while [ ! -e enabled ] || [ ! -e /run/techo5/ntp-set ]; do sleep 3; done
+  if [ "$mode" = duplex ]; then
+    while [ ! -e enabled ] || [ ! -e duplex.enabled ] || [ ! -e /run/techo5/ntp-set ]; do
+      rm -f /run/muse-duplex.enabled
+      sleep 3
+    done
+  fi
+
+  # Progressive crash-loop backoff (2s -> 4s -> 8s -> 16s -> 30s).
+  # Stays in the foreground so BusyBox init supervises the exact process PID.
+  now=$(date +%s 2>/dev/null || echo 0)
+  backoff=/run/muse-$mode.backoff
+  delay=2
+  if [ -r "$backoff" ]; then
+    read prev_ts prev_delay <"$backoff" || { prev_ts=0; prev_delay=2; }
+    case "$prev_ts" in ''|*[!0-9]*) prev_ts=0 ;; esac
+    case "$prev_delay" in ''|*[!0-9]*) prev_delay=2 ;; esac
+    elapsed=$((now - prev_ts))
+    if [ "$now" -gt 0 ] && [ "$elapsed" -ge 0 ] && [ "$elapsed" -lt 60 ]; then
+      delay=$((prev_delay * 2))
+      if [ "$delay" -gt 30 ]; then delay=30; fi
+    fi
+  fi
+  printf '%s %s\n' "$now" "$delay" >"$backoff"
+  sleep "$delay"
+
+  # Re-check markers after sleeping.
+  if [ ! -e enabled ] || [ ! -e /run/techo5/ntp-set ]; then exit 0; fi
+  if [ "$mode" = duplex ] && [ ! -e duplex.enabled ]; then
+    rm -f /run/muse-duplex.enabled
+    exit 0
+  fi
+
+  log=/run/muse-$mode.log
+  if [ -f "$log" ]; then
+    size=$(wc -c <"$log" 2>/dev/null || echo 0)
+    if [ "${size:-0}" -ge 262144 ]; then
+      mv -f "$log" "$log.1"
+    fi
+  fi
+  echo $$ >"/run/muse-$mode.pid"
+  exec >>"$log" 2>&1
+  echo "muse-$mode: starting at $(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date) (delay=${delay}s)"
+fi
+
+cat /etc/resolv.conf >"root/etc/resolv.conf.$mode"
+chmod 644 "root/etc/resolv.conf.$mode"
+mv "root/etc/resolv.conf.$mode" root/etc/resolv.conf
+export SSL_CERT_FILE=/etc/muse-ca.pem SSL_CERT_DIR=/etc/no-ca-dir
+
+if [ "$mode" = duplex ]; then
+  touch /run/muse-duplex.enabled
+  chmod 644 /run/muse-duplex.enabled
+  exec chroot root /usr/bin/python3 -IBu /opt/muse-duplex/duplex.py
+fi
+exec chroot root /usr/bin/python3 -IBu -m dot_runtime "$mode"

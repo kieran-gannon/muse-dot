@@ -1,0 +1,26 @@
+{
+  "description": "Set a one-time local wake-up alarm on the Muse Echo Dot. Use for wake me up or set an alarm. Confirm only the returned local date and time.",
+  "timeout_ms": 18000,
+  "exec": [
+    "/usr/bin/python3",
+    "-I",
+    "/usr/local/lib/muse-dot/dot.py",
+    "alarm"
+  ],
+  "required": {
+    "day": {
+      "type": "string",
+      "description": "today, tomorrow, next (next occurrence if unspecified), or YYYY-MM-DD in America/New_York."
+    },
+    "time": {
+      "type": "string",
+      "description": "Local 24-hour HH:MM. Ask if AM/PM is unclear."
+    }
+  },
+  "optional": {
+    "label": {
+      "type": "string",
+      "description": "Optional short spoken name."
+    }
+  }
+}

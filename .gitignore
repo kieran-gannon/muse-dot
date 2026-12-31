@@ -1,0 +1,55 @@
+# Environment and credentials
+.env*
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.token
+*.secret
+*.conf
+id_ed25519*
+id_rsa*
+known_hosts*
+secrets/
+
+# Muse pairing and device state
+identity.json
+pairing.json
+sdk_token
+rejected.json
+state.json
+device.json
+error_report.json
+
+# Logs, backups, and patch artifacts
+*.log
+*.log.*
+*.bak
+*.orig
+*.rej
+*.sqlite*
+*.db
+
+# Audio, recordings, and local model/build scratch files
+*.wav
+*.pcm
+*.raw
+*.opus
+*.mp3
+*.flac
+*.m4a
+*.npy
+*.npz
+*.onnx
+*.onnx.json
+*.tar
+*.tar.gz
+*.tar.xz
+
+# Local workspace, venv, and caches
+local/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

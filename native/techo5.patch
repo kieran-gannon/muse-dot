@@ -1,0 +1,383 @@
+diff --git a/echod/internal/boot/boot.go b/echod/internal/boot/boot.go
+index 20959677..b149c9e0 100644
+--- a/echod/internal/boot/boot.go
++++ b/echod/internal/boot/boot.go
+@@ -17,6 +17,7 @@ import (
+ 	_ "github.com/HuskerMinion/techo5/echod/internal/component/all"
+ 	"github.com/HuskerMinion/techo5/echod/internal/config"
+ 	"github.com/HuskerMinion/techo5/echod/internal/feature/firstrun"
++	"github.com/HuskerMinion/techo5/echod/internal/feature/rootdot"
+ 	"github.com/HuskerMinion/techo5/echod/internal/feature/voice"
+ 	"github.com/HuskerMinion/techo5/echod/internal/hardware/led"
+ 	"github.com/HuskerMinion/techo5/echod/internal/hardware/metrics"
+@@ -82,6 +83,8 @@ func Run(ctx context.Context) error {
+ 	// restoring is not an event, so nothing chimes and nothing reaches the logbook.
+ 	component.Default().Restore(config.Get())
+ 	slog.Info("state restored")
++	stopRootDot := rootdot.StartConfigured(ctx)
++	defer stopRootDot()
+ 
+ 	group := service.New()
+ 	component.Default().AddTo(group)
+diff --git a/echod/internal/config/alarms.go b/echod/internal/config/alarms.go
+index ecfc3e42..6697d4bb 100644
+--- a/echod/internal/config/alarms.go
++++ b/echod/internal/config/alarms.go
+@@ -77,9 +77,11 @@ type Alarms struct {
+ 
+ // Alarm is one alarm set on the device.
+ type Alarm struct {
+-	ID     string `json:"id"`
+-	Hour   int    `json:"hour"`
+-	Minute int    `json:"minute"`
++	// RootDotAt preserves an explicitly resolved instant, including seconds and timezone offset.
++	RootDotAt time.Time `json:"rootdot_at,omitzero"`
++	ID        string    `json:"id"`
++	Hour      int       `json:"hour"`
++	Minute    int       `json:"minute"`
+ 	// Days is which weekdays it repeats on, bit 0 Sunday through bit 6 Saturday; none means once.
+ 	Days  uint8  `json:"days,omitempty"`
+ 	Label string `json:"label,omitempty"`
+@@ -118,6 +120,9 @@ const DateLayout = "2006-01-02"
+ // OnDate is the moment a dated one-off goes off, in the device's own time zone, and false for an
+ // alarm with no date or one that repeats.
+ func (a Alarm) OnDate() (time.Time, bool) {
++	if a.Days == DaysOnce && !a.RootDotAt.IsZero() {
++		return a.RootDotAt, true
++	}
+ 	if a.Date == "" || a.Days != DaysOnce {
+ 		return time.Time{}, false
+ 	}
+@@ -281,6 +286,16 @@ type AlarmsWriter struct{ st *Store }
+ // Put adds an alarm, or replaces the one with its ID.
+ func (w AlarmsWriter) Put(a Alarm) error {
+ 	a.RingOn = slices.Clone(a.RingOn)
++	// A local edit owns the schedule. Do not retain an exact instant behind a changed clock/date.
++	for _, old := range w.st.Get().Alarms.List {
++		if old.ID == a.ID && (old.Hour != a.Hour || old.Minute != a.Minute || old.Date != a.Date || old.Days != a.Days) {
++			a.RootDotAt = time.Time{}
++		}
++	}
++	if a.On && !a.RootDotAt.IsZero() && !a.RootDotAt.After(time.Now()) {
++		a.RootDotAt = time.Time{}
++	}
++
+ 	// A date belongs to a one-off only: an alarm set to repeat keeps none, or setting it back to once
+ 	// would bring back a day that was chosen for something else.
+ 	if a.Days != DaysOnce {
+diff --git a/echod/internal/config/brain.go b/echod/internal/config/brain.go
+index cc547296..5b2cd872 100644
+--- a/echod/internal/config/brain.go
++++ b/echod/internal/config/brain.go
+@@ -76,11 +76,12 @@ type BrainMode string
+ const (
+ 	BrainHomeAssistant BrainMode = ""
+ 	BrainDirect        BrainMode = "direct"
++	BrainHermes        BrainMode = "hermes"
+ )
+ 
+ // Direct is whether turns go to the direct pipeline, and it is set up enough to run one.
+ func (b Brain) Direct() bool {
+-	return b.Mode == BrainDirect && b.STT != "" && b.TTS != "" && b.LLM != ""
++	return (b.Mode == BrainHermes && b.LLM != "" && b.Key != "") || (b.Mode == BrainDirect && b.STT != "" && b.TTS != "" && b.LLM != "")
+ }
+ 
+ type BrainWriter struct{ st *Store }
+diff --git a/echod/internal/config/config.go b/echod/internal/config/config.go
+index 1fb6f19d..568379d4 100644
+--- a/echod/internal/config/config.go
++++ b/echod/internal/config/config.go
+@@ -19,10 +19,17 @@
+ // and the subsystem does not import persistence.
+ package config
+ 
+-import "fmt"
++import (
++	"encoding/json"
++	"fmt"
++)
++
++// RootDotData is opaque device-owned command state, not transferable settings.
++type RootDotData = json.RawMessage
+ 
+ // Config is what the device is set to.
+ type Config struct {
++	RootDot        RootDotData    `json:"rootdot,omitempty"`
+ 	Device         Device         `json:"-"`
+ 	Speaker        Speaker        `json:"speaker"`
+ 	Microphone     Microphone     `json:"microphone"`
+diff --git a/echod/internal/config/export.go b/echod/internal/config/export.go
+index 3dde3bb8..d41665a0 100644
+--- a/echod/internal/config/export.go
++++ b/echod/internal/config/export.go
+@@ -354,6 +354,8 @@ func ClearOwn(c *Config) { KeepOwn(c, Config{}) }
+ 
+ // KeepOwn puts from's own things into c, in place of whatever c has.
+ func KeepOwn(c *Config, from Config) {
++	// Command receipts and device identity never travel in a settings export.
++	c.RootDot = slices.Clone(from.RootDot)
+ 	lockPIN, babyKey := c.Security.LockPIN, c.Security.BabyKey // secrets, kept or cleared by their own list
+ 	c.Security = from.Security
+ 	c.Security.LockPIN, c.Security.BabyKey = lockPIN, babyKey
+diff --git a/echod/internal/config/store.go b/echod/internal/config/store.go
+index 1a66f5dd..883904be 100644
+--- a/echod/internal/config/store.go
++++ b/echod/internal/config/store.go
+@@ -116,6 +116,7 @@ func (st *Store) Get() Config {
+ 	defer st.mu.Unlock()
+ 
+ 	c := st.c
++	c.RootDot = slices.Clone(st.c.RootDot)
+ 	c.Wake.Words = slices.Clone(st.c.Wake.Words)
+ 	c.Alarms.List = slices.Clone(st.c.Alarms.List)
+ 	for i := range c.Alarms.List {
+diff --git a/echod/internal/feature/timer/control.go b/echod/internal/feature/timer/control.go
+index 9587c698..8035f06b 100644
+--- a/echod/internal/feature/timer/control.go
++++ b/echod/internal/feature/timer/control.go
+@@ -173,10 +173,9 @@ func (t *Timers) change(id, what string, f func(c *timer, now time.Time) error)
+ 		return err
+ 	}
+ 	name, left, active := c.name, c.remaining(now), c.active
+-	saved := t.saved(now)
+ 	t.mu.Unlock()
+ 
+-	saveLocal(saved)
++	t.saveLocal()
+ 	slog.Info("timer "+what+" from home assistant", "id", id, "name", name, "left", left, "running", active)
+ 
+ 	select {
+diff --git a/echod/internal/feature/timer/timer.go b/echod/internal/feature/timer/timer.go
+index 8bcf142c..62b19663 100644
+--- a/echod/internal/feature/timer/timer.go
++++ b/echod/internal/feature/timer/timer.go
+@@ -78,8 +78,10 @@ type Timers struct {
+ 	// listens again before the grace runs out.
+ 	forgetWait chan struct{}
+ 
+-	mu   sync.Mutex
+-	held map[string]*timer
++	restoreStarted bool       // RootDot never treats an unrestored countdown as authoritative
++	saveMu         sync.Mutex // serializes persisted snapshots with RootDot transactions
++	mu             sync.Mutex
++	held           map[string]*timer
+ 
+ 	// ended is when a timer was ended here because its event from Home Assistant never came, so that an
+ 	// event arriving late does not ring it a second time.
+@@ -309,8 +311,12 @@ const clockPoll = 5 * time.Second
+ 
+ // saveLocal writes the device's own timers down. Called when one is set, canceled or finishes, and
+ // never on a tick: every set marshals the whole config and fsyncs it.
+-func saveLocal(list []config.LocalTimer) {
+-	if err := config.Set().Timers().Local(list); err != nil {
++func (t *Timers) saveLocal() {
++	t.saveMu.Lock()
++	defer t.saveMu.Unlock()
++	t.mu.Lock()
++	defer t.mu.Unlock()
++	if err := config.Set().Timers().Local(t.saved(time.Now())); err != nil {
+ 		slog.Warn("saving the timers failed", "err", err)
+ 	}
+ }
+@@ -324,6 +330,9 @@ func saveLocal(list []config.LocalTimer) {
+ // With the clock not yet set it waits for it: a finish time read against 1970 is a timer that runs
+ // for fifty years, or one that finished while the device was off taken for one still to come.
+ func (t *Timers) Restore(c config.Config) {
++	t.mu.Lock()
++	t.restoreStarted = true
++	t.mu.Unlock()
+ 	if len(c.Timers.Local) == 0 {
+ 		return
+ 	}
+@@ -372,11 +381,10 @@ func (t *Timers) restore(list []config.LocalTimer, now time.Time) {
+ 		live = append(live, s)
+ 	}
+ 	// Everything held, not just what came back: timers may have been set while this waited.
+-	saved := t.saved(now)
+ 	t.mu.Unlock()
+ 
+ 	if len(live) != len(list) {
+-		saveLocal(saved)
++		t.saveLocal()
+ 	}
+ 	if resume != "" {
+ 		slog.Info("ringing a timer that finished as the device was starting", "name", resume)
+@@ -400,10 +408,9 @@ func (t *Timers) Start(name string, d time.Duration) string {
+ 	t.mu.Lock()
+ 	now := time.Now()
+ 	t.held[id] = &timer{name: name, total: d, left: d, at: now, active: true, local: true}
+-	saved := t.saved(now)
+ 	t.mu.Unlock()
+ 
+-	saveLocal(saved)
++	t.saveLocal()
+ 	slog.Info("timer set here", "name", name, "for", d)
+ 
+ 	select {
+@@ -425,12 +432,11 @@ func (t *Timers) Cancel(id string) bool {
+ 	t.mu.Lock()
+ 	_, had := t.held[id]
+ 	delete(t.held, id)
+-	saved := t.saved(time.Now())
+ 	t.mu.Unlock()
+ 	if !had {
+ 		return false
+ 	}
+-	saveLocal(saved)
++	t.saveLocal()
+ 	t.show()
+ 	t.publish()
+ 	t.Changed.Emit(struct{}{})
+@@ -490,12 +496,11 @@ func (t *Timers) end(ids []string, now time.Time) {
+ 			}
+ 			t.ended[id] = now
+ 		}
+-		saved := t.saved(now)
+ 		t.mu.Unlock()
+ 
+ 		switch {
+ 		case local:
+-			saveLocal(saved)
++			t.saveLocal()
+ 			slog.Info("timer finished here", "name", name)
+ 			t.startRinging(cmp.Or(name, "Timer"))
+ 		case dropped:
+diff --git a/echod/internal/feature/voice/conversation.go b/echod/internal/feature/voice/conversation.go
+index be41d12d..8c204ede 100644
+--- a/echod/internal/feature/voice/conversation.go
++++ b/echod/internal/feature/voice/conversation.go
+@@ -580,7 +580,7 @@ func (c *conversation) turnEvent(e event) {
+ 		// only records the intent; evPlayed opens it.
+ 		// Never for realtime voice, whose next turn would not know the question (rtBackend.finish): a
+ 		// Home Assistant run's late question is not its.
+-		if _, rt := c.be.(*rtBackend); c.phase != phaseIdle && !rt {
++		if _, rt := c.be.(*rtBackend); c.phase != phaseIdle && !rt && !followUpMusicPlaying() {
+ 			slog.Info("pipeline asked for an answer", "slot", c.slot+1)
+ 			c.pending = &nextTurn{slot: c.slot, followUp: true}
+ 		}
+@@ -738,7 +738,7 @@ func (c *conversation) turnEvent(e event) {
+ 			// conversation. Its pending turn is set before idle, which then keeps the session rather than
+ 			// closing it; every other pipeline's is set after, opening a turn of its own as before.
+ 			limit := wakeword.FollowUps(slot)
+-			willFollow := c.pending == nil && !c.lookHere && wakeword.FollowUp(slot) > 0 && (limit == 0 || c.followUps < limit)
++			willFollow := c.pending == nil && !c.lookHere && !followUpMusicPlaying() && wakeword.FollowUp(slot) > 0 && (limit == 0 || c.followUps < limit)
+ 			if willFollow {
+ 				slog.Info("listening again after the reply", "slot", slot+1, "for", wakeword.FollowUp(slot))
+ 			}
+@@ -892,6 +892,13 @@ func (c *conversation) start(n nextTurn) (started bool) {
+ 		}()
+ 	}
+ 
++	// Music may have started after a continuation was queued. Never open a wake-free
++	// microphone over a playing track, including explicit assistant questions.
++	if n.followUp && followUpMusicPlaying() {
++		slog.Info("follow-up skipped while music is playing")
++		return false
++	}
++
+ 	// A wake the device's own engine was sure of: the word is being said the way it hears it, so what
+ 	// is asked about next is not held back by the ones Home Assistant did not hear before.
+ 	if n.woke && !n.continued {
+@@ -1048,7 +1055,12 @@ func (c *conversation) start(n nextTurn) (started bool) {
+ 				c.send("start", func() error { return rt.startFrom(gen) })
+ 			}
+ 		} else {
+-			c.send("start", func() error { return be.Start(asked) })
++			c.send("start", func() error {
++				if follow, ok := be.(interface{ StartFollowUp(string, bool) error }); ok {
++					return follow.StartFollowUp(asked, n.followUp)
++				}
++				return be.Start(asked)
++			})
+ 		}
+ 	}
+ 	if !c.stopsAtOnce() {
+diff --git a/echod/internal/feature/voice/direct.go b/echod/internal/feature/voice/direct.go
+index 1eafe2ee..335d0950 100644
+--- a/echod/internal/feature/voice/direct.go
++++ b/echod/internal/feature/voice/direct.go
+@@ -52,15 +52,8 @@ func (d *direct) Name() string { return "direct" }
+ 
+ func (d *direct) Ready() bool { return config.Get().Brain.Direct() }
+ 
+-func (d *direct) Start(string) error {
+-	d.mu.Lock()
+-	defer d.mu.Unlock()
+-	if d.cancel != nil {
+-		d.cancel()
+-	}
+-	d.ctx, d.cancel = context.WithCancel(context.Background())
+-	d.pcm = d.pcm[:0]
+-	return nil
++func (d *direct) Start(phrase string) error {
++	return d.StartFollowUp(phrase, false)
+ }
+ 
+ func (d *direct) Audio(frame []byte) error {
+@@ -103,6 +96,10 @@ func (d *direct) Stop() error {
+ // reported, so the conversation cannot tell the two apart.
+ func (d *direct) answer(ctx context.Context, pcm []byte) {
+ 	b := config.Get().Brain
++	if b.Mode == config.BrainHermes {
++		d.answerHermes(ctx, b, pcm)
++		return
++	}
+ 	fail := func(code string, err error) {
+ 		if ctx.Err() == nil {
+ 			d.post(event{kind: evError, code: code, msg: err.Error()})
+diff --git a/echod/internal/feature/voice/voice.go b/echod/internal/feature/voice/voice.go
+index 3a71dd0b..d96275f5 100644
+--- a/echod/internal/feature/voice/voice.go
++++ b/echod/internal/feature/voice/voice.go
+@@ -133,13 +133,7 @@ func build() *Voice {
+ 		}
+ 		switch e.Kind {
+ 		case buttons.Tap:
+-			// The press may not be the assistant's at all: the setup page lets a browser in on a press on
+-			// the device, and on a device with no screen there is nothing else to say so. A press meant
+-			// for a settings page must not put the microphone on the network.
+-			if pressOwned() {
+-				return
+-			}
+-			v.Action()
++			v.actionTap()
+ 		case buttons.Hold:
+ 			v.ActionHold()
+ 		case buttons.LongHold:
+@@ -326,6 +320,19 @@ func (v *Voice) Cancel() {
+ 	}
+ }
+ 
++// actionTap gives local ringing priority over setup's ownership of a press.
++// First-run setup may remain pending on a Hermes-only Dot; it must never swallow
++// the physical escape from an audible alarm. Idle setup presses remain private.
++func (v *Voice) actionTap() {
++	if ring.IsSounding() && ring.End() {
++		return
++	}
++	if pressOwned() {
++		return
++	}
++	v.Action()
++}
++
+ // Action is the action button: it gives up on whatever is happening, or starts something if nothing
+ // is. Canceling is the more useful half — it is the way out of a turn that is waiting on a pipeline
+ // that is not going to answer.
+@@ -370,6 +377,16 @@ var (
+ // would be worse than not listening for it at all. Nothing is playing then, so there is nothing the word
+ // could sensibly mean.
+ func (v *Voice) Interrupt() {
++	// "Alexa, stop" is a local bell command. End both the bell and the voice
++	// turn the wake word opened, including a wake still queued in the loop.
++	// Otherwise the same "stop" can be sent to the remote assistant afterward.
++	if ring.IsSounding() && ring.End() {
++		if v.turn != nil {
++			v.turn.Cancel()
++		}
++		slog.Info("local stop word ended ringing and canceled voice turn")
++		return
++	}
+ 	// "<wake word>, stop" over music: the stop word hears "stop" while the turn the wake word opened is
+ 	// still listening, and it is the music that was meant, not the question that has not been asked.
+ 	if v.turn.Phase() == phaseListening && !ring.IsSounding() {
