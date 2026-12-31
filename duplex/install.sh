@@ -7,29 +7,49 @@
 #
 # Usage:
 #   DOT=root@dot.local ./duplex/install.sh
-#   ./duplex/install.sh root@<dot-ip> --ssh-opts "-i path/to/key -o UserKnownHostsFile=path/to/known_hosts"
+#   ./duplex/install.sh root@<dot-ip> --ssh-opt -i --ssh-opt /path/to/key --ssh-opt -o --ssh-opt UserKnownHostsFile=/path/to/known_hosts
+#   ./duplex/install.sh root@<dot-ip> --ssh-opts "-i /path/to/key -o UserKnownHostsFile=/path/to/known_hosts"
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DOT="${DOT:-}"
 SSH_OPTS="${SSH_OPTS:-}"
+SSH_OPT_ARGS=()
 ECHOD_BIN="${ECHOD_BIN:-$REPO_ROOT/local/ww/echod-duplex}"
 HEY_MUSE_BIN="${HEY_MUSE_BIN:-$REPO_ROOT/local/ww/arm/hey-muse}"
 EXPECT_BASE_ECHOD="${EXPECT_BASE_ECHOD:-}"
 ALLOW_RINGING=0
 DRY_RUN=0
 
+need_value() {
+  if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+    echo "ERROR: option $1 requires a non-empty value" >&2
+    exit 2
+  fi
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --ssh-opts) SSH_OPTS="$2"; shift ;;
-    --echod) ECHOD_BIN="$2"; shift ;;
-    --hey-muse) HEY_MUSE_BIN="$2"; shift ;;
-    --expect-base-echod) EXPECT_BASE_ECHOD="$2"; shift ;;
+    --ssh-opts) need_value "$1" "${2:-}"; SSH_OPTS="$2"; shift ;;
+    --ssh-opt) need_value "$1" "${2:-}"; SSH_OPT_ARGS+=("$2"); shift ;;
+    --echod) need_value "$1" "${2:-}"; ECHOD_BIN="$2"; shift ;;
+    --hey-muse) need_value "$1" "${2:-}"; HEY_MUSE_BIN="$2"; shift ;;
+    --expect-base-echod) need_value "$1" "${2:-}"; EXPECT_BASE_ECHOD="$2"; shift ;;
     --force) ALLOW_RINGING=1 ;;
     --dry-run) DRY_RUN=1 ;;
     -h|--help)
       sed -n '2,12p' "$0"
       exit 0
+      ;;
+    --)
+      shift
+      if [ "$#" -gt 0 ] && [ -z "$DOT" ]; then DOT="$1"; shift; fi
+      if [ "$#" -gt 0 ]; then echo "Unexpected arg: $1" >&2; exit 2; fi
+      break
+      ;;
+    -*)
+      echo "ERROR: unknown option: $1" >&2
+      exit 2
       ;;
     *)
       if [ -z "$DOT" ]; then DOT="$1"; else echo "Unexpected arg: $1" >&2; exit 2; fi
@@ -42,9 +62,24 @@ if [ -z "$DOT" ]; then
   echo "ERROR: set DOT=root@host or pass target as first argument" >&2
   exit 2
 fi
+case "$DOT" in
+  -*) echo "ERROR: target host must not start with '-'" >&2; exit 2 ;;
+esac
+if [ -n "$EXPECT_BASE_ECHOD" ] && ! printf '%s' "$EXPECT_BASE_ECHOD" | grep -Eq '^[0-9a-f]{64}$'; then
+  echo "ERROR: --expect-base-echod must be a 64-character lowercase hex SHA-256" >&2
+  exit 2
+fi
 
-# shellcheck disable=SC2206
-SSH_CMD=(ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 $SSH_OPTS "$DOT")
+SSH_CMD=(ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10)
+if [ -n "$SSH_OPTS" ]; then
+  # Backward-compatible splitting for --ssh-opts; prefer repeatable --ssh-opt for paths with spaces.
+  read -r -a _legacy_ssh_opts <<<"$SSH_OPTS"
+  SSH_CMD+=("${_legacy_ssh_opts[@]}")
+fi
+if [ "${#SSH_OPT_ARGS[@]}" -gt 0 ]; then
+  SSH_CMD+=("${SSH_OPT_ARGS[@]}")
+fi
+SSH_CMD+=(-- "$DOT")
 
 if [ ! -f "$ECHOD_BIN" ]; then
   if command -v go >/dev/null 2>&1; then
@@ -85,12 +120,45 @@ test -x /usr/local/bin/hey-muse || { echo "ERROR: /usr/local/bin/hey-muse missin
 test -f /etc/inittab || { echo "ERROR: /etc/inittab missing"; exit 1; }
 grep -q 'techo5-run' /etc/inittab || { echo "ERROR: techo5-run missing from /etc/inittab"; exit 1; }
 test ! -e /run/techo5/hold || { echo "ERROR: /run/techo5/hold is present"; exit 1; }
-test -d /data/rootdot/muse/root/var/lib/musegadget || { echo "ERROR: Muse chroot missing"; exit 1; }
+# Validate ownership and permissions of sensitive files, credentials, and runtime directories.
+check_meta() {
+  _path=$1 _kind=$2 _uid=$3 _gid=$4 _mask=$5
+  test ! -L "$_path" || { echo "ERROR: refusing symlink at $_path"; exit 1; }
+  if [ "$_kind" = dir ]; then
+    test -d "$_path" || { echo "ERROR: missing directory $_path"; exit 1; }
+  else
+    test -f "$_path" && test -s "$_path" || { echo "ERROR: missing or empty file $_path"; exit 1; }
+  fi
+  _info=$(stat -c '%u:%g %a' "$_path")
+  _owner=${_info% *}
+  _mode=${_info#* }
+  test "$_owner" = "$_uid:$_gid" || { echo "ERROR: unexpected owner on $_path (got $_owner, want $_uid:$_gid)"; exit 1; }
+  _dec=$((0$_mode))
+  if [ $((_dec & _mask)) -ne 0 ]; then
+    echo "ERROR: overly permissive mode $_mode on $_path"
+    exit 1
+  fi
+}
+
+check_meta /data/rootdot dir 0 0 $((0077))
+check_meta /data/rootdot/device.token file 0 0 $((0077))
+check_meta /data/rootdot/muse dir 0 0 $((0077))
+check_meta /data/rootdot/muse/root/var/lib/musegadget dir 23170 23170 $((0077))
 for f in identity.json pairing.json sdk_token; do
-  test -s "/data/rootdot/muse/root/var/lib/musegadget/$f" || { echo "ERROR: missing pairing file $f"; exit 1; }
+  check_meta "/data/rootdot/muse/root/var/lib/musegadget/$f" file 23170 23170 $((0077))
 done
-test -s /data/rootdot/muse/root/etc/voice.key || { echo "ERROR: missing voice.key"; exit 1; }
-test -s /data/misc/echolocal/state.json || { echo "ERROR: missing state.json"; exit 1; }
+check_meta /data/rootdot/muse/root/etc/voice.key file 23170 23170 $((0077))
+check_meta /data/rootdot/muse/root/etc/muse-ca.pem file 0 0 $((0022))
+if [ -e /data/rootdot/muse/root/etc/muse-dot-controls.conf ]; then
+  check_meta /data/rootdot/muse/root/etc/muse-dot-controls.conf file 23170 23170 $((0077))
+fi
+if [ -e /data/rootdot/muse/root/run/musegadget ]; then
+  check_meta /data/rootdot/muse/root/run/musegadget dir 23170 23170 $((0077))
+fi
+test -f /data/misc/echolocal/state.json && test ! -L /data/misc/echolocal/state.json && test -s /data/misc/echolocal/state.json || { echo "ERROR: missing or invalid state.json"; exit 1; }
+_st_mode=$((0$(stat -c '%a' /data/misc/echolocal/state.json)))
+test $((_st_mode & 0022)) -eq 0 || { echo "ERROR: state.json is group/other writable"; exit 1; }
+echo "sensitive path ownership and permissions OK"
 
 # Ensure enough free flash space (KB).
 for mp in /store /data; do
@@ -113,19 +181,26 @@ if not words or words[0].get("id") != "hey_muse":
 print("state.json OK: hermes/8792, hey_muse, mic.cancel=true")
 ' </data/misc/echolocal/state.json
 
-if [ "${ALLOW_RINGING:-0}" -eq 0 ] && [ -r /data/rootdot/device.token ]; then
-  tok=$(cat /data/rootdot/device.token)
-  chroot /data/rootdot/muse/root /usr/bin/python3 -IB - "$tok" <<'PY'
+# Pass device.token over stdin (fd 0), never on argv or in the environment.
+if [ "${ALLOW_RINGING:-0}" -eq 0 ] && [ -f /data/rootdot/device.token ]; then
+  chroot /data/rootdot/muse/root /usr/bin/python3 -IB -c '
 import json, sys, urllib.request
+tok = sys.stdin.read().strip()
+if len(tok) < 32:
+    raise SystemExit("ERROR: device.token invalid")
 req = urllib.request.Request(
     "http://127.0.0.1:8765/v1/health",
-    headers={"Authorization": "Bearer " + sys.argv[1]},
+    headers={"Authorization": "Bearer " + tok},
 )
-h = json.loads(urllib.request.urlopen(req, timeout=5).read())
+try:
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        h = json.loads(resp.read(65536))
+except Exception as exc:
+    raise SystemExit(f"ERROR: scheduler health check failed ({type(exc).__name__})")
 if h.get("alarm_ringing") or h.get("timer_ringing"):
     raise SystemExit("ERROR: alarm or timer is currently ringing")
 print("scheduler health OK")
-PY
+' </data/rootdot/device.token
 fi
 
 # Inspect the real underlying on-flash echod (not any bind mount).
@@ -151,7 +226,7 @@ cp "$REPO_ROOT/standalone/rollback.sh" "$TMP_STAGE/rollback.sh"
 (cd "$TMP_STAGE" && sha256sum echod-duplex duplex.py dot_audio.py run rollback.sh > SHA256SUMS)
 
 echo "=== Staging payload on Dot ==="
-"${SSH_CMD[@]}" 'umask 077; rm -rf /data/rootdot/muse-stage; mkdir -p /data/rootdot/muse-stage'
+"${SSH_CMD[@]}" 'umask 077; test ! -L /data/rootdot/muse-stage || { echo "ERROR: symlink at muse-stage"; exit 1; }; rm -rf /data/rootdot/muse-stage; mkdir -m 700 -p /data/rootdot/muse-stage'
 tar -C "$TMP_STAGE" -cf - . | "${SSH_CMD[@]}" 'cd /data/rootdot/muse-stage && tar xf - && sha256sum -c SHA256SUMS'
 
 echo "=== Applying permanent full-duplex deployment (with auto-rollback on error) ==="
@@ -195,8 +270,9 @@ REAL_ECHOD=/tmp/muse-real-root/usr/local/bin/echod
 ORIG_ECHOD_SHA=$(sha256sum "$REAL_ECHOD" | awk '{ print $1 }')
 
 umask 077
+test ! -L "$BACKUP" || { echo "ERROR: refusing symlink at $BACKUP"; exit 1; }
 if [ ! -f "$BACKUP/echod-standalone" ]; then
-  mkdir -p "$BACKUP"
+  mkdir -m 700 -p "$BACKUP"
   cp -p "$REAL_ECHOD" "$BACKUP/echod-standalone"
   cp -p /usr/local/bin/hey-muse "$BACKUP/hey-muse.before"
   cp -p /etc/inittab "$BACKUP/inittab.before"

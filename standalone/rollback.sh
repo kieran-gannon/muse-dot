@@ -21,6 +21,16 @@ while [ $# -gt 0 ]; do
       echo "usage: $0 [--force] [--dry-run] [BACKUP_DIR]"
       exit 0
       ;;
+    --)
+      shift
+      if [ "$#" -gt 0 ]; then BACKUP_DIR=$1; shift; fi
+      if [ "$#" -gt 0 ]; then echo "rollback: ERROR: unexpected argument: $1" >&2; exit 2; fi
+      break
+      ;;
+    -*)
+      echo "rollback: ERROR: unknown option: $1" >&2
+      exit 2
+      ;;
     *) BACKUP_DIR=$1 ;;
   esac
   shift
@@ -34,12 +44,12 @@ log() {
   echo "rollback: $*" >&2
 }
 
-if [ ! -d "$BACKUP_DIR" ]; then
-  log "ERROR: backup directory not found: $BACKUP_DIR"
+if [ ! -d "$BACKUP_DIR" ] || [ -L "$BACKUP_DIR" ]; then
+  log "ERROR: backup directory not found or is a symlink: $BACKUP_DIR"
   exit 1
 fi
-if [ ! -f "$BACKUP_DIR/echod-standalone" ] || [ ! -f "$BACKUP_DIR/SHA256SUMS" ]; then
-  log "ERROR: backup incomplete in $BACKUP_DIR (need echod-standalone and SHA256SUMS)"
+if [ ! -f "$BACKUP_DIR/echod-standalone" ] || [ -L "$BACKUP_DIR/echod-standalone" ] || [ ! -f "$BACKUP_DIR/SHA256SUMS" ] || [ -L "$BACKUP_DIR/SHA256SUMS" ]; then
+  log "ERROR: backup incomplete or contains symlinks in $BACKUP_DIR (need echod-standalone and SHA256SUMS)"
   exit 1
 fi
 
@@ -55,30 +65,41 @@ if [ "$actual_sha" != "$expected_sha" ]; then
 fi
 log "Verified backup echod-standalone checksum: $actual_sha"
 
-if [ "$FORCE" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] && [ -r /data/rootdot/device.token ]; then
-  tok=$(cat /data/rootdot/device.token)
-  if chroot "$CHROOT" /usr/bin/python3 -IB - "$tok" <<'PY'
+if [ "$FORCE" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] && [ -f /data/rootdot/device.token ] && [ ! -L /data/rootdot/device.token ]; then
+  _tok_info=$(stat -c '%u:%g %a' /data/rootdot/device.token 2>/dev/null || echo "")
+  _tok_owner=${_tok_info% *}
+  _tok_mode=${_tok_info#* }
+  if [ "$_tok_owner" = "0:0" ] && [ $((0$_tok_mode & 0077)) -eq 0 ]; then
+    # Pass device.token over stdin (fd 0), never on argv or in the environment.
+    if chroot "$CHROOT" /usr/bin/python3 -IB -c '
 import json, sys, urllib.request
+tok = sys.stdin.read().strip()
+if len(tok) < 32:
+    sys.exit(0)
 try:
     req = urllib.request.Request(
         "http://127.0.0.1:8765/v1/health",
-        headers={"Authorization": "Bearer " + sys.argv[1]},
+        headers={"Authorization": "Bearer " + tok},
     )
-    h = json.loads(urllib.request.urlopen(req, timeout=3).read())
+    with urllib.request.urlopen(req, timeout=3) as resp:
+        h = json.loads(resp.read(65536))
 except Exception:
     sys.exit(0)
 if h.get("alarm_ringing") or h.get("timer_ringing"):
     print("ringing", file=sys.stderr)
     sys.exit(2)
-PY
-  then
-    :
-  else
-    rc=$?
-    if [ "$rc" -eq 2 ]; then
-      log "ERROR: alarm or timer is currently ringing; stop it or pass --force"
-      exit 1
+' </data/rootdot/device.token
+    then
+      :
+    else
+      rc=$?
+      if [ "$rc" -eq 2 ]; then
+        log "ERROR: alarm or timer is currently ringing; stop it or pass --force"
+        exit 1
+      fi
     fi
+  else
+    log "WARNING: skipping ringing check because /data/rootdot/device.token has unexpected owner or permissions"
   fi
 fi
 
