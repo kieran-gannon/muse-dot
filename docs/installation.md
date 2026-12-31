@@ -4,6 +4,23 @@ This guide covers building and installing Muse Dot from a rooted **Echo Dot 2 (B
 
 > **Existing Muse Dot?** Skip the fresh-install sections—they generate new credentials. Go directly to [Upgrade to permanent full-duplex](#upgrade-to-permanent-full-duplex) or [upgrading.md](upgrading.md).
 
+## Unified Fresh Installer
+
+After TECHO5 is installed on the Dot (Phase 1) and pairing files are exported (Phase 5), `./install.sh` performs the rest in one command: builds the pinned artifacts, stages them, creates the Alpine chroot, switches the daemon to standalone Muse Dot, and hands off to `duplex/install.sh` for permanent full-duplex operation.
+
+```sh
+./install.sh root@dot.local --pair-dir ./muse-pair --dry-run
+./install.sh root@dot.local --pair-dir ./muse-pair
+```
+
+- `--pair-dir DIR` must contain `identity.json`, `pairing.json`, and `sdk_token` from [pairing.md](pairing.md), plus `muse-ca.pem` or `ca-certificates.crt`. Use `--ca-bundle FILE` to override the CA bundle path.
+- `--timezone ZONE` sets the local control timezone (default `America/New_York`); `--zig` and `--sdk` point at the Zig 0.13.0 binary and a pinned `muse-gadget-sdk` checkout; `--rebuild` forces all three artifacts to rebuild; repeatable `--ssh-opt` flags (or legacy `--ssh-opts`) are forwarded to SSH and to `duplex/install.sh`.
+- It refuses any Dot that already has `/data/rootdot`; existing installs keep using `./duplex/install.sh` ([upgrading.md](upgrading.md)).
+- A failure before cutover removes the partial `/data/rootdot`. A failure after cutover runs `/data/rootdot/backup/rollback-stock.sh` to restore the stock TECHO5 `echod`, `/etc/inittab`, and `state.json`, then archives the partial install as `/data/rootdot.aborted.<timestamp>`.
+- A failure in the final full-duplex step leaves the Dot on verified standalone Muse Dot, using `duplex/install.sh`'s own auto-rollback; fix the cause and re-run `./duplex/install.sh`.
+
+The phase-by-phase walkthrough below remains the reference for what each automated step does.
+
 ## Phase 1: Install TECHO5 Dot Firmware
 
 Follow the upstream [TECHO5 Dot instructions](https://github.com/HuskerMinion/techo5-dot) to:

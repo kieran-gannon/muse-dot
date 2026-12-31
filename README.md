@@ -25,7 +25,7 @@ Say **“Hey Muse”**, wait for the tone, and ask your question. You can ask fo
 | Pinned SDK | [meta/muse-gadget-sdk](https://github.com/meta/muse-gadget-sdk) (`04ecfc85d6fa0ace66248d7dc781fc690ac39f21`) |
 | License | [Apache-2.0](LICENSE) · [Third-party notices](docs/licensing.md) |
 
-A consolidated fresh-install walkthrough exists, but the current working device was built in stages and upgraded in place; a clean second-device install has not yet been tested end-to-end.
+A consolidated fresh-install walkthrough and the unified `./install.sh` installer exist; the current working device was built in stages and upgraded in place, so a clean second-device install has not yet been tested end-to-end.
 
 ## Features
 
@@ -79,15 +79,14 @@ BusyBox `init` supervises `echod`, `link`, `voice`, and `duplex` directly in the
 ## Quick Start
 
 1. **Install TECHO5 Dot** on a compatible Echo Dot 2 following the upstream [TECHO5 Dot guide](https://github.com/HuskerMinion/techo5-dot). Keep a recovery backup.
-2. **Build and install standalone Muse Dot** following [docs/installation.md](docs/installation.md).
-3. **Pair once** on a dedicated, clean Bluetooth LE Linux host using [docs/pairing.md](docs/pairing.md), then transfer pairing state to the Dot over SSH.
-4. **Upgrade to permanent full-duplex** with the reproducible installer:
+2. **Pair once** on a dedicated, clean Bluetooth LE Linux host using [docs/pairing.md](docs/pairing.md) and export the pairing files.
+3. **Install Muse Dot (fresh, zero-to-full-duplex)** with the unified installer:
    ```sh
-   MUSE_DUPLEX=1 python3 wake/build-daemon.py
-   ./duplex/install.sh root@dot.local --dry-run
-   ./duplex/install.sh root@dot.local
+   ./install.sh root@dot.local --pair-dir ./muse-pair --dry-run
+   ./install.sh root@dot.local --pair-dir ./muse-pair
    ```
-5. **Verify** wake detection, full-duplex interruption, timers, alarms, and a controlled reboot.
+   The manual build, standalone, and full-duplex steps remain in [docs/installation.md](docs/installation.md) as the reference walkthrough.
+4. **Verify** wake detection, full-duplex interruption, timers, alarms, and a controlled reboot.
 
 ## Documentation
 

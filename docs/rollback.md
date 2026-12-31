@@ -1,6 +1,6 @@
 # Rollback & Recovery
 
-Muse Dot provides three rollback levels depending on what you need to undo. None of them overwrite your alarms, timers, Wi-Fi config, Tailscale config, or Muse pairing files.
+Muse Dot provides three rollback levels depending on what you need to undo (plus a pre-install stock TECHO5 restore for fresh installs, in section 6). None of them overwrite your alarms, timers, Wi-Fi config, Tailscale config, or Muse pairing files.
 
 ## 1. Temporarily Disable Full-Duplex (Fastest)
 
@@ -85,3 +85,16 @@ If a fresh standalone installation fails before reaching a working state:
 6. Restore `/data/rootdot/backup/state.json` **only if no schedules or settings changed**; otherwise restore only the original `brain` and `wake` fields into the latest stopped `state.json`.
 7. Remove `/run/techo5/hold`, run `sync && kill -HUP 1`, and verify audio, NTP, and schedules.
 8. Keep the newest pairing files privately if you plan to retry pairing/installation.
+
+## 6. Restoring Pre-Install Stock TECHO5 (Fresh Installs)
+
+`./install.sh` saves the stock `/usr/local/bin/echod`, `/etc/inittab`, and `/data/misc/echolocal/state.json` in `/data/rootdot/backup/` and copies `rollback-stock.sh` there. If a step fails after cutover, the installer runs it automatically and archives `/data/rootdot` as `/data/rootdot.aborted.<timestamp>`.
+
+To return to stock TECHO5 manually:
+
+```sh
+ssh root@dot.local sh /data/rootdot/backup/rollback-stock.sh --dry-run
+ssh root@dot.local sh /data/rootdot/backup/rollback-stock.sh
+```
+
+The helper verifies `SHA256SUMS`, ownership, and permissions before stopping Muse Dot services, restoring the three files atomically, removing `/usr/local/bin/hey-muse`, and reloading BusyBox init. It leaves `/data/rootdot` in place (chroot, rollback backups, and pairing copies); remove it once the Dot is confirmed healthy.

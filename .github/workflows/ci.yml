@@ -26,6 +26,7 @@ jobs:
           PYTHONPATH: standalone
         run: |
           python -m unittest test_voice
+          python -m unittest test_install
           python -m unittest discover -s controls
           python -m unittest discover -s standalone
           python -m unittest discover -s duplex
@@ -45,18 +46,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Syntax checks
         run: |
-          for s in standalone/run standalone/rollback.sh standalone/provision.sh; do
+          for s in standalone/run standalone/rollback.sh standalone/rollback-stock.sh standalone/provision.sh; do
             echo "sh -n $s"
             sh -n "$s"
           done
-          for s in duplex/install.sh standalone/refresh-ca.sh wake/build-arm.sh install-voice.sh controls/install.sh legacy/build-arm.sh legacy/install-relay.sh; do
+          for s in install.sh duplex/install.sh standalone/refresh-ca.sh wake/build-arm.sh install-voice.sh controls/install.sh legacy/build-arm.sh legacy/install-relay.sh; do
             echo "bash -n $s"
             bash -n "$s"
           done
       - name: ShellCheck (warning level)
         run: |
           shellcheck -S warning \
-            standalone/run standalone/rollback.sh standalone/provision.sh \
+            install.sh \
+            standalone/run standalone/rollback.sh standalone/rollback-stock.sh standalone/provision.sh \
             standalone/refresh-ca.sh duplex/install.sh wake/build-arm.sh
 
   docs-check:

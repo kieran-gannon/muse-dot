@@ -2,6 +2,13 @@
 
 All notable changes to Muse Dot are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- Unified fresh-install workflow: `./install.sh` builds the pinned artifacts, provisions the Alpine chroot, installs standalone Muse Dot with verified backups, and hands off to `duplex/install.sh` for permanent full-duplex operation, with automatic stock-TECHO5 rollback on failure.
+- `standalone/rollback-stock.sh` restores the pre-install `echod`, `/etc/inittab`, and `state.json` saved in `/data/rootdot/backup/`.
+- CLI validation, dry-run, and stock-rollback manifest tests (`test_install.py`, `standalone/test_rollback_stock.py`), with CI syntax and ShellCheck coverage for the new scripts.
+
 ## [0.1.1] - 2026-12-31
 
 ### Security
