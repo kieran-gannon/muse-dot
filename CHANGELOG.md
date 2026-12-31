@@ -2,7 +2,7 @@
 
 All notable changes to Muse Dot are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## [0.2.0] - 2026-12-31
 
 - Default to half-duplex for continuous calls. The SDK discards mic frames during audible playback and a short echo tail. Full-duplex remains available through [conversation settings](docs/configuration.md#conversation-mode).
 - Compare possible interruptions against recent speaker audio to reduce echo leakage.

@@ -1,5 +1,20 @@
 # Upgrading
 
+## Upgrading to v0.2.0
+
+For a permanent v0.1.1 installation with continuous calls, use a clean checkout of v0.2.0 and the same build tools as the [installation guide](installation.md). Replace `root@dot.local` with your Dot’s SSH destination. Wait until calls and alarms are idle.
+
+To install both the new half-duplex default and the native echo changes, follow the build and install commands in the next section. Rebuild even if you already have an older `echod-duplex` binary.
+
+If you only want the half-duplex default, keep your current daemon and run these commands instead.
+
+```sh
+./duplex/install.sh root@dot.local --runtime-only --dry-run
+./duplex/install.sh root@dot.local --runtime-only
+```
+
+Check that a follow-up works after the reply finishes. See [conversation mode](configuration.md#conversation-mode) to enable spoken interruptions again.
+
 ## Upgrading from Standalone Hey Muse to Continuous Calls
 
 If you already have a working standalone Muse Dot (with `hey_muse`, `brain.llm=http://127.0.0.1:8792`, `microphone.cancel=true`, and paired Muse credentials), **do not** rerun the fresh-install credential generation steps.

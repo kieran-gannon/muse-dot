@@ -18,7 +18,7 @@ Say **“Hey Muse”**, wait for the tone, and ask your question. Wait about hal
 
 | Attribute | Value |
 | --- | --- |
-| Maturity | Experimental release ([v0.1.1](CHANGELOG.md)) |
+| Maturity | Experimental release ([v0.2.0](docs/release-notes-v0.2.0.md)) |
 | Deployment | Permanent on-flash installation, BusyBox init supervision, reboot-tested |
 | Verified hardware | Amazon Echo Dot 2nd Gen (Biscuit, `RS03QR`, ARMv7 `armv7l`) |
 | Verified firmware | TECHO5 Dot (`7fb1631b3c5760fb09edf8d9526edd33a784d856`), Linux `3.18.19-bt`, Alpine v3.24 |
@@ -107,7 +107,7 @@ BusyBox `init` supervises `echod`, `link`, `voice`, and `duplex` directly in the
 | [Rollback](docs/rollback.md) | Disabling duplex, full rollback, and failed-install recovery |
 | [Roadmap](docs/roadmap.md) | Planned improvements |
 | [Licensing & Attribution](docs/licensing.md) | Upstream licenses, asset provenance and credits |
-| [Release Notes (v0.1.0)](docs/release-notes-v0.1.0.md) | Features, limitations and upgrade instructions |
+| [Release Notes (v0.2.0)](docs/release-notes-v0.2.0.md) | Features, limitations and upgrade instructions |
 
 For implementation details, see the [wake word](wake/README.md), [standalone runtime](standalone/README.md), and [voice bridge](duplex/README.md) guides.
 
