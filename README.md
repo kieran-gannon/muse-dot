@@ -1,8 +1,16 @@
 # Muse Dot
 
-Run Meta Muse directly on a rooted **2nd-generation Amazon Echo Dot (Biscuit, RS03QR)** with [TECHO5](https://github.com/HuskerMinion/techo5-dot) firmware—no mini PC, no Home Link, and no VPN required.
+Run Meta Muse directly on a rooted **2nd-generation Amazon Echo Dot (Biscuit, RS03QR)** with [TECHO5](https://github.com/HuskerMinion/techo5-dot) firmware.
 
-Say **“Hey Muse”**, wait for the activation tone, and talk naturally. Full-duplex mode keeps a single call open so you can follow up, interrupt replies mid-sentence, and end the call by voice or with the physical Action or mute buttons. Local timers, alarms, and speaker volume run directly on the Dot.
+Say **“Hey Muse”**, wait for the tone, and ask your question. You can ask follow-ups or interrupt a reply without repeating the wake word. The Dot handles timers, alarms, and speaker volume locally.
+
+## Tips for the Best Experience
+
+* **Say “goodbye” when you’re done**, especially if other people are talking. Muse can pick up nearby conversations and keep answering after you’ve walked away. If the light ring stays on, press the **Action** button to end the call.
+* **Wait for the tone only at the start.** Once the call is open, just keep talking. For example, ask “What’s the weather tomorrow?” and then “How about Saturday?”
+* **Keep the Dot close to where you talk** and away from TVs or other speakers. Muse can’t tell your voice apart from someone else’s. If you need to interrupt a reply, speak clearly from nearby.
+* **Choose a plan that fits your usage.** I recommend **Muse Power** for frequent conversations. A free account should work too if it has voice and SDK access, though I haven’t tested that setup.
+* **Check the Muse app for approvals.** If a request like sending an email seems stuck, Muse may be waiting for you to approve it on your phone.
 
 > **Unofficial project disclaimer:** Muse Dot is an independent, community-built project. It is not affiliated with, endorsed by, or supported by Meta Platforms, Inc., Amazon.com, Inc., or the TECHO5 maintainers.
 
@@ -30,18 +38,12 @@ A consolidated fresh-install walkthrough exists, but the current working device 
 * **Persistent supervision & recovery:** BusyBox `init` supervises `echod`, `link`, `voice`, and `duplex` with progressive crash backoff (`2s -> 4s -> 8s -> 16s -> 30s`), 256 KB log rotation in `/run`, and an `flock` single-instance socket guard.
 * **Safe rollback:** Reproducible installer backs up the underlying on-flash `echod` and runtime files with SHA-256 verification and automatically rolls back if deployment or post-cutover checks fail.
 
-## What You Need (and Don't Need)
+## What You Need
 
-**Required:**
 * A rooted **Echo Dot 2 (Biscuit, RS03QR)** running TECHO5 Dot firmware. Stock Alexa firmware is not supported.
 * Power and Wi-Fi with internet access (Muse cloud processing still requires the internet).
 * A Muse account with voice and SDK access, plus the Muse mobile app.
 * A Linux build machine (Bash, SSH, Git, `tar`, `curl`, `unzip`, Python 3.11+, Go 1.27.3, Zig 0.13.0) and temporary access to a Linux host with Bluetooth LE for one-time pairing (can be the same machine).
-
-**Not required during normal operation:**
-* No mini PC or always-on companion server.
-* No physical Home Link (it can remain paired separately for other skills).
-* No Tailscale account or VPN (SSH over local Wi-Fi is sufficient; Tailscale is purely optional for remote admin).
 
 See [docs/hardware.md](docs/hardware.md) and [docs/getting-started.md](docs/getting-started.md) for details.
 
@@ -107,7 +109,7 @@ BusyBox `init` supervises `echod`, `link`, `voice`, and `duplex` directly in the
 | [Licensing & Attribution](docs/licensing.md) | Upstream licenses, asset provenance and credits |
 | [Release Notes (v0.1.0)](docs/release-notes-v0.1.0.md) | Features, limitations and upgrade instructions |
 
-Component references: [wake/README.md](wake/README.md), [standalone/README.md](standalone/README.md), [duplex/README.md](duplex/README.md), [standalone/LIVE.md](standalone/LIVE.md) (archived 5-turn trial), and [legacy/README.md](legacy/README.md) (archived mini-PC prototype).
+For implementation details, see the [wake word](wake/README.md), [standalone runtime](standalone/README.md), and [full-duplex](duplex/README.md) guides.
 
 ## Privacy & Security Highlights
 
