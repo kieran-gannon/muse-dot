@@ -118,13 +118,14 @@ For implementation details, see the [wake word](wake/README.md), [standalone run
 * The Muse executor is locked to five local Dot commands and rejects shell/file execution. Anyone who can speak to the Dot or access the paired Muse account can invoke those controls.
 * Never commit credentials, pairing state, `state.json`, keys, logs, or audio recordings. See [docs/privacy-and-security.md](docs/privacy-and-security.md) and [SECURITY.md](SECURITY.md).
 
-## Known Limitations
+## Known Issues
 
-**Muse replies can still sound too quiet at maximum volume.** Speaker tuning is ongoing.
+* Muse replies can sound too quiet even at maximum volume. Speaker tuning is ongoing.
+* Background conversations can interrupt Muse or prompt an unintended reply.
+* You may need to say “Hey Muse” more than once.
+* Calls can occasionally drop or cut off the last word of a reply.
 
-Other limitations include background conversations causing unwanted interruptions, no speaker identification, occasional wake misses or false triggers (e.g., “Hey news”), occasional final-word clipping or call drops, variable cloud latency, occasional speaker echo, phone-based action approvals, and dependence on Muse cloud availability and pinned SDK/TECHO5 revisions.
-
-See [docs/known-issues.md](docs/known-issues.md) for the full categorized list with symptoms, current understanding, and workarounds.
+See the [known issues guide](docs/known-issues.md) for details and workarounds.
 
 ## Quick Troubleshooting
 
