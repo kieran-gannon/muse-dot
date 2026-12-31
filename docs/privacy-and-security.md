@@ -27,7 +27,8 @@
 - **Account access:** Anyone with access to the paired Muse account can invoke the five local Dot commands remotely.
 - **Unencrypted loopback:** Localhost ports `8765` and `8792` use authenticated HTTP on `127.0.0.1`. External LAN devices cannot reach them directly.
 - **Network administration:** Use key-based SSH over your local LAN. Disable password login. Tailscale is optional and outside the voice path.
-- **CA bundle hygiene:** `muse-ca.pem` is copied once from the pairing host and does not auto-update. Periodically refresh it from a maintained Debian/Alpine CA bundle.
+- **CA bundle hygiene:** `muse-ca.pem` is copied from a maintained Linux CA bundle and does not auto-update on the Dot. Periodically refresh it using `./standalone/refresh-ca.sh` ([pairing.md](pairing.md#ca-certificate-lifecycle--refresh)), which validates the bundle, backs up the previous file, replaces it atomically, and keeps TLS verification enabled.
+- **Bounded runtime logs:** `link`, `voice`, and `duplex` wrap Python `stdout`/`stderr` in `BoundedLogWriter` (`MUSE_LOG_MAX_BYTES=262144`) alongside startup `.1` rotation in `standalone/run`, capping Python log growth in `/run` tmpfs at ~512 KB per service (~1.5 MB total) without spawning extra processes.
 
 ## Secret Hygiene
 

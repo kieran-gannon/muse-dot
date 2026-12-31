@@ -2,6 +2,23 @@
 
 All notable changes to Muse Dot are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.1] - Unreleased
+
+### Security
+- Removed `device.token` from `python3` command-line arguments in `duplex/install.sh` and `standalone/rollback.sh`; tokens are now passed over `stdin` (`fd 0`) with ownership and permission checks (`0:0`, no group/other bits).
+- Hardened `duplex/install.sh` preflight to verify ownership, mode, regularity, and non-symlink status for `/data/rootdot`, `device.token`, `/data/rootdot/muse`, `var/lib/musegadget` and pairing files, `voice.key`, `muse-ca.pem`, `muse-dot-controls.conf`, `run/musegadget`, and `state.json`.
+- Added repeatable `--ssh-opt` handling (preserving backward-compatible `--ssh-opts`), `--` option termination before the target host, strict flag validation, and symlink checks on staging/backup paths in `duplex/install.sh` and `standalone/rollback.sh`.
+- Updated `standalone/provision.sh` to preserve customized chroot `etc/passwd` and `etc/group` entries (only adding `muse` `23170` if missing, failing on UID/GID conflicts), validate `device.token` permissions, validate `MUSE_DOT_TIMEZONE`, and atomically replace `etc/muse-dot-controls.conf`.
+- Added `standalone/refresh-ca.sh` to validate CA bundles (UTF-8 PEM parsing, `CERT_REQUIRED` context, minimum cert count, optional live TLS handshake), transfer and verify SHA-256, validate inside the Dot's chroot, atomically replace `muse-ca.pem`, and automatically restore the previous bundle if checks fail.
+
+### Added
+- In-process `BoundedLogWriter` in `standalone/dot_runtime.py` (wired into `link`, `voice`, and `duplex` via `MUSE_LOG_MAX_BYTES=262144` in `standalone/run`) that truncates in place while retaining the most recent tail, preventing runaway logs from filling `/run` tmpfs with zero extra processes.
+- Pinned GitHub Actions CI workflow (`.github/workflows/ci.yml`) with minimal `contents: read` permissions covering Python unit tests, reproducible tone check, CA validator check, shell syntax + ShellCheck, internal docs link/YAML checks, and Gitleaks secret scanning.
+- Security regression tests in `standalone/test_security.py`.
+
+### Fixed
+- `duplex/install.sh` now also stages and atomically installs `standalone/dot_runtime.py` (and `standalone/rollback.sh` restores `dot_runtime.py.before` if present).
+
 ## [0.1.0] - 2026-12-31
 
 ### Added

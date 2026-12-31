@@ -35,7 +35,7 @@ A consolidated fresh-install walkthrough exists, but the current working device 
 * **Adaptive background speech filtering & echo cancellation:** Pairs TECHO5’s built-in acoustic echo canceller (7-microphone mix + hardware speaker reference) with a pre-leveler residual tap and post-leveler speech gate to reduce self-triggering and low-level background interruptions.
 * **Enhanced speaker output:** Uses TECHO5’s peak-limited speech compressor (+up to 8 dB lift) and an isolated top-end speaker curve during Muse playback above volume step 16 without altering alarms or other audio.
 * **Local alarms, timers, and controls:** Exposes five allowlisted commands (`dot.alarm`, `dot.timer`, `dot.list`, `dot.cancel`, `dot.volume`) to Muse while rejecting shell and file execution commands.
-* **Persistent supervision & recovery:** BusyBox `init` supervises `echod`, `link`, `voice`, and `duplex` with progressive crash backoff (`2s -> 4s -> 8s -> 16s -> 30s`), 256 KB log rotation in `/run`, and an `flock` single-instance socket guard.
+* **Persistent supervision & recovery:** BusyBox `init` supervises `echod`, `link`, `voice`, and `duplex` with progressive crash backoff (`2s -> 4s -> 8s -> 16s -> 30s`), bounded runtime logging in `/run` (256 KB cap), and an `flock` single-instance socket guard.
 * **Safe rollback:** Reproducible installer backs up the underlying on-flash `echod` and runtime files with SHA-256 verification and automatically rolls back if deployment or post-cutover checks fail.
 
 ## What You Need

@@ -49,6 +49,25 @@ ssh "$PAIR" 'cat /etc/ssl/certs/ca-certificates.crt' | ssh "$DOT" 'cd /data/root
 
 Keep TLS verification enabled. If TLS fails on the Dot later, verify NTP time sync first (`/run/techo5/ntp-set`), then refresh `muse-ca.pem`.
 
+## CA Certificate Lifecycle & Refresh
+
+`/data/rootdot/muse/root/etc/muse-ca.pem` is a static copy of a system CA bundle and does **not** update automatically on the Dot. Over time, root certificates expire or are retired (for example, the SDK may log a non-fatal warning if retired `emSign` roots remain in an older bundle).
+
+Refresh it periodically (for example, every 6–12 months or after major CA bundle updates on your build machine) using [refresh-ca.sh](../standalone/refresh-ca.sh):
+
+```bash
+# Validate your local CA bundle (checks PEM syntax, CERT_REQUIRED, cert count, and live TLS)
+./standalone/refresh-ca.sh --validate-only
+
+# Preview current remote hash/permissions without changing the Dot
+./standalone/refresh-ca.sh root@dot.local --dry-run
+
+# Atomically replace muse-ca.pem and verify via /data/rootdot/muse/run check
+./standalone/refresh-ca.sh root@dot.local
+```
+
+Use repeatable `--ssh-opt` flags if your SSH key path contains spaces. On failure, `refresh-ca.sh` automatically restores `/data/rootdot/muse-rollback/muse-ca.pem.before`. After a successful refresh, restart `link`, `voice`, and `duplex` when idle so long-running processes load the new bundle. Never disable TLS verification.
+
 ## 3. Verify Registration on the Dot
 
 After starting the `link` service:

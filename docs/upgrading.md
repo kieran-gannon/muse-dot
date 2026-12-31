@@ -42,7 +42,17 @@ Before bumping any pinned revision:
 2. Run all Go and Python unit tests ([development.md](development.md)).
 3. Refresh `local/ww/arm/hey-muse` if the SDK’s `linux/wakeword/` or ExecuTorch runner changed.
 4. Keep `/data/rootdot/muse-rollback/` intact until the new build is verified across a controlled reboot.
-5. Refresh `/data/rootdot/muse/root/etc/muse-ca.pem` periodically from a maintained CA bundle.
+5. Refresh `/data/rootdot/muse/root/etc/muse-ca.pem` periodically using `./standalone/refresh-ca.sh` (see [pairing.md](pairing.md#ca-certificate-lifecycle--refresh)).
+
+## Upgrading from `v0.1.0` to `v0.1.1` (Security & Reliability)
+
+`v0.1.1` changes only shell scripts and Python runtime code—**no `echod` or `hey-muse` rebuild and no reboot are required**. On an existing `v0.1.0` permanent full-duplex Dot:
+
+1. Back up `/data/rootdot/muse/run`, `/data/rootdot/muse/rollback.sh`, `site-packages/dot_runtime.py`, and `opt/muse-duplex/duplex.py` into `/data/rootdot/muse-rollback/` (or run `./duplex/install.sh "$DOT"` which preserves the original `echod-standalone` backup).
+2. Deploy the updated `standalone/run`, `standalone/rollback.sh`, `standalone/dot_runtime.py`, and `duplex/duplex.py` atomically with original owners/modes (`0700` for `run`/`rollback.sh`, `0644` `0:0` for Python files).
+3. Terminate the verified `link`, `voice`, and `duplex` PIDs one by one so BusyBox `init` respawns them with `MUSE_LOG_MAX_BYTES=262144` and `BoundedLogWriter` active.
+4. Confirm `muse_name`, `dot.list`, `duplex ready`, and `127.0.0.1:8792`.
+5. Optionally refresh `muse-ca.pem` with `./standalone/refresh-ca.sh "$DOT"`.
 
 ## TECHO5 Firmware Updates
 

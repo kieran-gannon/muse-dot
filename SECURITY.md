@@ -32,3 +32,12 @@ Out of scope:
 - Use key-based SSH over your local LAN; keep password login disabled.
 - Never run the same Muse `pairing.json` identity on two devices simultaneously.
 - Use the physical mute switch when you want the microphones disabled.
+- Periodically refresh `/data/rootdot/muse/root/etc/muse-ca.pem` with `./standalone/refresh-ca.sh` while keeping TLS verification enabled ([docs/pairing.md](docs/pairing.md#ca-certificate-lifecycle--refresh)).
+
+## Hardening Controls (v0.1.1)
+
+- Local scheduler health checks in `duplex/install.sh` and `standalone/rollback.sh` pass `device.token` over `stdin` (`fd 0`), never on process arguments or environment variables.
+- Runtime logs for `link`, `voice`, and `duplex` are bounded both at startup (256 KB `.1` rotation in `standalone/run`) and continuously in process (`BoundedLogWriter` in `standalone/dot_runtime.py`, truncating in place with a retained tail). Rare direct C-level writes to `fd 2` bypass the Python wrapper and are covered by startup rotation.
+- `duplex/install.sh` validates ownership, permissions, and non-symlink status for sensitive files and runtime directories before staging changes.
+- `standalone/provision.sh` preserves customized chroot `etc/passwd` and `etc/group` entries and fails on UID/GID `23170` conflicts.
+- Automated CI (`.github/workflows/ci.yml`) runs Python tests, ShellCheck, documentation link checks, and Gitleaks secret scanning under `contents: read` permissions with actions pinned to full commit SHAs.

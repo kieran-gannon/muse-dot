@@ -83,7 +83,7 @@ sequenceDiagram
 - Waits for `/data/rootdot/muse/enabled` and `/run/techo5/ntp-set` before starting.
 - `duplex` additionally waits for `/data/rootdot/muse/duplex.enabled` and syncs `/run/muse-duplex.enabled`.
 - Applies progressive crash-loop backoff (`2s → 4s → 8s → 16s → 30s`) when a service restarts within 60 seconds of its last start.
-- Appends logs to `/run/muse-{link,voice,duplex}.log` and rotates to `.1` at 256 KB.
+- Appends logs to `/run/muse-{link,voice,duplex}.log` (rotated to `.1` at 256 KB on startup) and sets `MUSE_LOG_MAX_BYTES=262144` so `dot_runtime.BoundedLogWriter` caps Python `stdout`/`stderr` in place while retaining the most recent tail (zero extra processes). Rare direct C-level writes to `fd 2` bypass the Python wrapper and are covered by startup rotation.
 - `duplex.py` acquires an `flock` lock on `/run/musegadget/duplex.lock` so a second instance can never unlink an active `duplex.sock`. Python 3.14’s `asyncio.start_unix_server` automatically cleans up stale socket files left behind by hard crashes.
 
 ## Measured Memory Footprint (Post-Reboot)
