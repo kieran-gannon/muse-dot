@@ -259,6 +259,21 @@ class RuntimeUpgradeFlowTests(unittest.TestCase):
             self.assertIn("DRY RUN complete", r.stdout)
             self.assertIn("RUNTIME_ONLY='1'", log.read_text())
 
+    def test_service_matching_and_supervisor_order(self):
+        for script in (INSTALL, ROLLBACK):
+            text = script.read_text()
+            match = next(line.split("| ", 1)[1].split(";", 1)[0]
+                         for line in text.splitlines() if 'grep -qF ' in line and '$_needle' in line)
+            for mode in ("link", "voice"):
+                needle = "-m dot_runtime " + mode
+                result = subprocess.run(["sh", "-c", '_needle=$1; ' + match, "sh", needle],
+                                        input="python3 -IBu " + needle, text=True)
+                self.assertEqual(result.returncode, 0)
+        install = INSTALL.read_text()
+        self.assertLess(install.index('install_file "$STAGE/run"'), install.index("stop_verified duplex"))
+        rollback = ROLLBACK.read_text()
+        self.assertLess(rollback.index("restore_file run.before"), rollback.index("stop_verified_service duplex"))
+
     def test_install_script_has_atomic_hold_and_dual_backup_contracts(self):
         text = INSTALL.read_text()
         self.assertIn("STANDALONE_BACKUP=/data/rootdot/muse-rollback", text)

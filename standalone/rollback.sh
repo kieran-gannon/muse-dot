@@ -222,7 +222,7 @@ stop_verified_service() {
       ''|*[!0-9]*) _p="" ;;
     esac
     if [ -n "$_p" ] && [ -r "/proc/$_p/cmdline" ]; then
-      if tr '\0' ' ' <"/proc/$_p/cmdline" | grep -qF "$_needle"; then
+      if tr '\0' ' ' <"/proc/$_p/cmdline" | grep -qF -e "$_needle"; then
         kill -TERM "$_p" 2>/dev/null || true
         _n=0
         while [ "$_n" -lt 20 ] && kill -0 "$_p" 2>/dev/null; do
@@ -326,12 +326,12 @@ if [ "$MODE" = runtime ]; then
   if [ -e "$ENABLED" ]; then
     mv "$ENABLED" "$HOLD_ENABLED"
   fi
+  restore_file run.before "$MUSE_DIR/run" 700
   stop_verified_service duplex "/opt/muse-duplex/duplex.py"
   stop_verified_service voice "-m dot_runtime voice"
   stop_verified_service link "-m dot_runtime link"
 
   # 2. Restore verified runtime files atomically without touching echod or muse-rollback.
-  restore_file run.before "$MUSE_DIR/run" 700
   restore_file rollback.sh.before "$MUSE_DIR/rollback.sh" 700
   restore_file site-dot_audio.py.before "$CHROOT/usr/lib/python3.14/site-packages/dot_audio.py" 644
   restore_file dot_runtime.py.before "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py" 644
@@ -409,6 +409,7 @@ if grep -q '/data/rootdot/muse/run duplex' /etc/inittab; then
   kill -HUP 1 || true
 fi
 
+restore_file run.before "$MUSE_DIR/run" 700
 # 3. Stop verified duplex, voice, and link processes cleanly before restoring files.
 stop_verified_service duplex "/opt/muse-duplex/duplex.py"
 stop_verified_service voice "-m dot_runtime voice"
@@ -449,7 +450,6 @@ if [ "$restored_sha" != "$expected_sha" ]; then
 fi
 
 # 7. Restore verified backed-up supervisor and Python runtime files listed in SHA256SUMS.
-restore_file run.before "$MUSE_DIR/run" 700
 restore_file rollback.sh.before "$MUSE_DIR/rollback.sh" 700
 restore_file site-dot_audio.py.before "$CHROOT/usr/lib/python3.14/site-packages/dot_audio.py" 644
 restore_file dot_runtime.py.before "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py" 644

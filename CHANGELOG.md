@@ -2,12 +2,12 @@
 
 All notable changes to Muse Dot are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.1] - Unreleased
+## [0.1.1] - 2026-12-31
 
 ### Security
 - Removed `device.token` from `python3` command-line arguments in `duplex/install.sh` and `standalone/rollback.sh`; tokens are now passed over `stdin` (`fd 0`) with ownership and permission checks (`0:0`, no group/other bits).
 - Hardened `duplex/install.sh` preflight to verify ownership, mode, regularity, and non-symlink status for `/data/rootdot`, `device.token`, `/data/rootdot/muse`, `var/lib/musegadget` and pairing files, `voice.key`, `muse-ca.pem`, `muse-dot-controls.conf`, `run/musegadget`, and `state.json`.
-- Hardened `standalone/rollback.sh` to strictly verify the backup directory and every `SHA256SUMS` entry (format, digest, duplicates, allowlisted safe filenames, unverified extras, symlinks, owner `0:0`, non-writable permissions) before touching any file or service, including in `--dry-run`, while preserving `v0.1.0` backup compatibility.
+- Hardened `standalone/rollback.sh` to strictly verify the backup directory and every `SHA256SUMS` entry (format, digest, duplicates, allowlisted safe filenames, unverified extras, symlinks, owner `0:0`, non-writable permissions) before touching any file or service, including in `--dry-run`, including ownership checks for legacy backups.
 - Added repeatable `--ssh-opt` handling (preserving backward-compatible `--ssh-opts`), `--` option termination before the target host, strict flag validation, and symlink checks on staging/backup paths in `duplex/install.sh` and `standalone/rollback.sh`.
 - Updated `standalone/provision.sh` to preserve customized chroot `etc/passwd` and `etc/group` entries (only adding `muse` `23170` if missing, failing on UID/GID conflicts), validate `device.token` permissions, validate `MUSE_DOT_TIMEZONE`, and atomically replace `etc/muse-dot-controls.conf`.
 - Added `standalone/refresh-ca.sh` to validate CA bundles (UTF-8 PEM parsing, `CERT_REQUIRED` context, minimum cert count, optional live TLS handshake), transfer and verify SHA-256, validate inside the Dot's chroot, atomically replace `muse-ca.pem`, and automatically restore the previous bundle if checks fail.

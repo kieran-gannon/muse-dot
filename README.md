@@ -18,7 +18,7 @@ Say **“Hey Muse”**, wait for the tone, and ask your question. You can ask fo
 
 | Attribute | Value |
 | --- | --- |
-| Maturity | Experimental release (`v0.1.0`) |
+| Maturity | Experimental release ([v0.1.1](CHANGELOG.md)) |
 | Deployment | Permanent on-flash installation, BusyBox init supervision, reboot-tested |
 | Verified hardware | Amazon Echo Dot 2nd Gen (Biscuit, `RS03QR`, ARMv7 `armv7l`) |
 | Verified firmware | TECHO5 Dot (`7fb1631b3c5760fb09edf8d9526edd33a784d856`), Linux `3.18.19-bt`, Alpine v3.24 |
@@ -143,7 +143,7 @@ Full guide: [docs/troubleshooting.md](docs/troubleshooting.md).
 * Test a fresh, zero-to-duplex install on a second Echo Dot 2.
 * Unified fresh + duplex installer consolidating standalone setup and full-duplex upgrade.
 * Better interruption discrimination and tuned AEC thresholds across rooms/volumes.
-* Automated CI for Python/Go unit tests and documentation/secret checks.
+* Add Go overlay tests to the existing CI workflow.
 
 See [docs/roadmap.md](docs/roadmap.md).
 

@@ -315,7 +315,7 @@ verified_pid() {
   [ -f "$_pf" ] || return 0
   _p=$(cat "$_pf" 2>/dev/null || true)
   case "$_p" in ''|*[!0-9]*) return 0 ;; esac
-  if [ -r "/proc/$_p/cmdline" ] && tr '\0' ' ' <"/proc/$_p/cmdline" | grep -qF "$_needle"; then
+  if [ -r "/proc/$_p/cmdline" ] && tr '\0' ' ' <"/proc/$_p/cmdline" | grep -qF -e "$_needle"; then
     echo "$_p"
   fi
 }
@@ -416,6 +416,18 @@ if [ -f "$CHROOT/opt/muse-duplex/duplex.py" ] && [ -f "$CHROOT/opt/muse-duplex/d
   echo "Created independent runtime rollback backup in $RUNTIME_BACKUP"
 fi
 
+# Reject incompatible backups before replacing any live files.
+if [ "$RUNTIME_ONLY" -eq 1 ] && [ "$HAVE_RUNTIME_BACKUP" -ne 1 ]; then
+  echo "ERROR: missing full-duplex runtime snapshot" >&2
+  exit 1
+fi
+if [ -f "$STANDALONE_BACKUP/SHA256SUMS" ]; then
+  sh "$STAGE/rollback.sh" --standalone --dry-run "$STANDALONE_BACKUP"
+fi
+if [ "$HAVE_RUNTIME_BACKUP" -eq 1 ]; then
+  sh "$STAGE/rollback.sh" --runtime --dry-run "$RUNTIME_BACKUP"
+fi
+
 # Install rollback.sh first so auto_rollback uses the latest manifest verifier.
 cp "$STAGE/rollback.sh" "$MUSE/rollback.sh.new"
 chown 0:0 "$MUSE/rollback.sh.new"
@@ -423,12 +435,6 @@ chmod 700 "$MUSE/rollback.sh.new"
 sync
 mv "$MUSE/rollback.sh.new" "$MUSE/rollback.sh"
 
-# Validate the newly captured runtime backup using rollback.sh itself before mutating anything.
-if [ "$HAVE_RUNTIME_BACKUP" -eq 1 ]; then
-  "$MUSE/rollback.sh" --runtime --dry-run "$RUNTIME_BACKUP"
-fi
-
-# Record pre-upgrade PIDs so verification confirms NEW processes loaded the new code.
 OLD_LP=$(verified_pid link "-m dot_runtime link")
 OLD_VP=$(verified_pid voice "-m dot_runtime voice")
 OLD_DP=$(verified_pid duplex "/opt/muse-duplex/duplex.py")
@@ -439,6 +445,18 @@ RUNTIME_MUTATED=1
 if [ -e "$ENABLED" ]; then
   mv "$ENABLED" "$HOLD_ENABLED"
 fi
+
+install_file() {
+  _src=$1 _dst=$2 _mode=$3
+  cp "$_src" "$_dst.new"
+  chown 0:0 "$_dst.new"
+  chmod "$_mode" "$_dst.new"
+  sync
+  mv "$_dst.new" "$_dst"
+}
+
+# Init may respawn a waiting shell immediately. It must open the new supervisor.
+install_file "$STAGE/run" "$MUSE/run" 700
 
 # Stop legacy live.py if running (keep /opt/muse-live/ archived on disk).
 rm -f /run/muse-live.enabled
@@ -462,15 +480,6 @@ stop_verified link "-m dot_runtime link"
 mkdir -p "$CHROOT/opt/muse-duplex"
 chmod 755 "$CHROOT/opt" "$CHROOT/opt/muse-duplex"
 
-install_file() {
-  _src=$1 _dst=$2 _mode=$3
-  cp "$_src" "$_dst.new"
-  chown 0:0 "$_dst.new"
-  chmod "$_mode" "$_dst.new"
-  sync
-  mv "$_dst.new" "$_dst"
-}
-
 install_file "$STAGE/dot_audio.py" "$CHROOT/usr/lib/python3.14/site-packages/dot_audio.py" 644
 install_file "$STAGE/dot_runtime.py" "$CHROOT/usr/lib/python3.14/site-packages/dot_runtime.py" 644
 install_file "$STAGE/dot_audio.py" "$CHROOT/opt/muse-duplex/dot_audio.py" 644
@@ -480,7 +489,6 @@ chown -R 0:0 "$CHROOT/etc/musegadget/commands.d"
 chmod 755 "$CHROOT/etc/musegadget/commands.d"
 chmod 644 "$CHROOT/etc/musegadget/commands.d"/*.json
 
-install_file "$STAGE/run" "$MUSE/run" 700
 touch "$MUSE/duplex.enabled"
 chmod 644 "$MUSE/duplex.enabled"
 
