@@ -44,15 +44,29 @@ Before bumping any pinned revision:
 4. Keep `/data/rootdot/muse-rollback/` intact until the new build is verified across a controlled reboot.
 5. Refresh `/data/rootdot/muse/root/etc/muse-ca.pem` periodically using `./standalone/refresh-ca.sh` (see [pairing.md](pairing.md#ca-certificate-lifecycle--refresh)).
 
-## Upgrading from `v0.1.0` to `v0.1.1` (Security & Reliability)
+## Upgrading from `v0.1.0` to `v0.1.1` (Runtime-Only, Recommended)
 
 `v0.1.1` changes only shell scripts and Python runtime code—**no `echod` or `hey-muse` rebuild and no reboot are required**. On an existing `v0.1.0` permanent full-duplex Dot:
 
-1. Back up `/data/rootdot/muse/run`, `/data/rootdot/muse/rollback.sh`, `site-packages/dot_runtime.py`, and `opt/muse-duplex/duplex.py` into `/data/rootdot/muse-rollback/` (or run `./duplex/install.sh "$DOT"` which preserves the original `echod-standalone` backup).
-2. Deploy the updated `standalone/run`, `standalone/rollback.sh`, `standalone/dot_runtime.py`, and `duplex/duplex.py` atomically with original owners/modes (`0700` for `run`/`rollback.sh`, `0644` `0:0` for Python files).
-3. Terminate the verified `link`, `voice`, and `duplex` PIDs one by one so BusyBox `init` respawns them with `MUSE_LOG_MAX_BYTES=262144` and `BoundedLogWriter` active.
-4. Confirm `muse_name`, `dot.list`, `duplex ready`, and `127.0.0.1:8792`.
-5. Optionally refresh `muse-ca.pem` with `./standalone/refresh-ca.sh "$DOT"`.
+```sh
+./duplex/install.sh root@dot.local --runtime-only --dry-run
+./duplex/install.sh root@dot.local --runtime-only
+```
+
+Use repeatable `--ssh-opt` flags if your SSH key path contains spaces (e.g., `--ssh-opt -i --ssh-opt /path/to/key`).
+
+What `--runtime-only` does:
+1. Validates all sensitive file ownership/permissions, non-symlink status, `state.json`, free space (`>= 20 MB`), on-flash `echod` (0 bind mounts), and no ringing alarm/timer (passing `device.token` over `stdin`).
+2. Leaves `/data/rootdot/muse-rollback/` (original standalone backup), `echod`, `hey-muse`, and `/etc/inittab` **completely untouched** and verifies `/data/rootdot/muse-rollback/SHA256SUMS` remains valid.
+3. Captures a complete, checksum-verified snapshot of the currently working full-duplex runtime into `/data/rootdot/muse-runtime-rollback/` (`0700`, `0:0`, ~30 KB) and validates it with `rollback.sh --runtime --dry-run` before mutating anything.
+4. Atomically pauses `enabled` → `.enabled.upgrade-hold`, stops verified `link`, `voice`, and `duplex` PIDs, atomically installs `dot_runtime.py`, `dot_audio.py`, `duplex.py`, `run`, and `rollback.sh`, clears stale backoff files, and releases `.enabled.upgrade-hold` → `enabled`.
+5. Waits for BusyBox `init` to respawn **new** PIDs for all three services and verifies:
+   - `MUSE_LOG_MAX_BYTES=262144` in `/proc/<pid>/environ` for `link`, `voice`, and `duplex`.
+   - `127.0.0.1:8792` listening, `duplex.sock` and `musegadget.sock` present, `/run/muse-duplex.enabled` present.
+   - `muse_name` and `dot.list` succeed.
+   - Standalone backup (`/data/rootdot/muse-rollback/`) still passes `rollback.sh --standalone --dry-run`.
+6. Automatically runs `/data/rootdot/muse/rollback.sh --runtime --force /data/rootdot/muse-runtime-rollback` if any post-backup step or verification check fails.
+7. Optionally refresh `muse-ca.pem` with `./standalone/refresh-ca.sh root@dot.local`.
 
 ## TECHO5 Firmware Updates
 

@@ -20,35 +20,60 @@ Re-enable anytime with:
 touch /data/rootdot/muse/duplex.enabled
 ```
 
-## 2. Full Rollback to Stable Standalone `echod`
+## Independent Recovery Backups
+
+Muse Dot maintains **two separate recovery directories** on `/data` (never touching alarms, timers, Wi-Fi, Tailscale, or Muse pairing):
+
+| Path | Mode | Contents | Purpose |
+| --- | --- | --- | --- |
+| `/data/rootdot/muse-rollback/` | `--standalone` *(default)* | Original on-flash `echod-standalone`, `hey-muse.before`, `inittab.before`, runtime files, `SHA256SUMS` | Roll back permanently to the stable standalone Hey Muse build. **Never overwritten during routine runtime upgrades.** |
+| `/data/rootdot/muse-runtime-rollback/` | `--runtime` | Previous working full-duplex runtime files (`run.before`, `rollback.sh.before`, `site-dot_audio.py.before`, `dot_runtime.py.before`, `voice.py.before`, `duplex-dot_audio.py.before`, `duplex.py.before`, `SHA256SUMS`) | Restore the previous working full-duplex runtime without downgrading `echod` to standalone (~30 KB total; single snapshot). |
+
+Before stopping any service or modifying any file, `rollback.sh` strictly verifies the backup directory owner (`0:0`) and permissions (no group/other access), `SHA256SUMS` syntax, absence of duplicate/unsafe/unexpected/unlisted entries, symlink refusal, file ownership (`0:0`), non-writable permissions (`& 0022 == 0`), required files for the selected mode, and SHA-256 digests of **every** listed file. `--dry-run` performs this full verification.
+
+## 2. Roll Back Full-Duplex Runtime Only (Keep `echod-duplex`)
+
+```sh
+# Preview and verify complete runtime manifest (no changes)
+/data/rootdot/muse/rollback.sh --runtime --dry-run
+
+# Restore previous working full-duplex runtime
+/data/rootdot/muse/rollback.sh --runtime
+```
+
+Pass `--force` only if you need to roll back while an alarm/timer appears active or unreachable. This mode pauses `enabled` → `.enabled.upgrade-hold`, stops verified `link`/`voice`/`duplex` PIDs, atomically restores the verified runtime files, leaves `echod`, `hey-muse`, `/etc/inittab`, and `/data/rootdot/muse-rollback/` untouched, releases `enabled`, and verifies `link`/`voice`/`duplex`, `127.0.0.1:8792`, `duplex.sock`, `muse_name`, and `dot.list`.
+
+## 3. Full Rollback to Stable Standalone `echod`
 
 Run the on-device rollback script installed by `duplex/install.sh`:
 
 ```sh
-# Preview and verify backup checksum first (no changes)
-/data/rootdot/muse/rollback.sh --dry-run
+# Preview and verify complete standalone manifest (no changes)
+/data/rootdot/muse/rollback.sh --standalone --dry-run
 
-# Perform rollback
-/data/rootdot/muse/rollback.sh
+# Perform rollback to standalone echod
+/data/rootdot/muse/rollback.sh --standalone
 ```
 
-Pass `--force` only if you need to roll back while an alarm/timer appears active or unreachable.
+(`--standalone` is the default when omitted.)
 
-What `rollback.sh` does:
-1. Verifies `/data/rootdot/muse-rollback/echod-standalone` matches its recorded SHA-256 in `SHA256SUMS` (aborts if missing or corrupt).
-2. Removes `/data/rootdot/muse/duplex.enabled` and `/run/muse-duplex.enabled`.
+What standalone rollback does:
+1. Fully verifies `/data/rootdot/muse-rollback/SHA256SUMS` and every listed file before changing anything (compatible with `v0.1.0` backups).
+2. Removes `/data/rootdot/muse/duplex.enabled` and `/run/muse-duplex.enabled`, and pauses `enabled` → `.enabled.upgrade-hold`.
 3. Removes only the `::respawn:/data/rootdot/muse/run duplex` line from `/etc/inittab` and sends `HUP` to PID 1.
-4. Stops any verified `duplex.py` PID.
+4. Stops verified `duplex`, `voice`, and `link` PIDs.
 5. Holds and stops `echod`, unwinds any bind mounts on `/usr/local/bin/echod`, and atomically restores `echod-standalone` (verifying its SHA-256 on flash).
-6. Restores backed-up `run.before`, `site-dot_audio.py.before`, `duplex-dot_audio.py.before`, and `duplex.py.before` if present.
-7. Clears `/run/techo5/hold`, reloads BusyBox `init`, and verifies `/proc/<pid>/exe` matches the restored standalone hash.
+6. Restores only verified runtime `.before` files listed in `SHA256SUMS`.
+7. Clears `/run/techo5/hold`, releases `enabled`, reloads BusyBox `init`, and verifies `/proc/<pid>/exe` matches the restored standalone hash.
 8. Leaves `state.json`, pairing files, Wi-Fi, and Tailscale untouched.
 
-## 3. Automatic Rollback on Failed Upgrade
+## 4. Automatic Rollback on Failed Upgrade
 
-`duplex/install.sh` installs `rollback.sh` immediately after verifying the backup and registers an `EXIT` trap. If any post-backup step or verification check fails (for example, `echod` fails to restart, checksum mismatch, or `muse_name`/`dot.list` fails), the installer automatically runs `/data/rootdot/muse/rollback.sh --force /data/rootdot/muse-rollback`.
+`duplex/install.sh` registers an `EXIT` trap and installs the latest `rollback.sh` only after verifying backups:
+- In **`--runtime-only`** mode (or before `echod` is modified), any failure automatically runs `/data/rootdot/muse/rollback.sh --runtime --force /data/rootdot/muse-runtime-rollback`.
+- In **full** mode after `echod` is modified, any failure automatically runs `/data/rootdot/muse/rollback.sh --standalone --force /data/rootdot/muse-rollback`.
 
-## 4. Failed First-Time Standalone Installation
+## 5. Failed First-Time Standalone Installation
 
 If a fresh standalone installation fails before reaching a working state:
 
