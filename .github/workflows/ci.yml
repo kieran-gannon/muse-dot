@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    name: Python unit tests and reproducible assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pinned Meta Muse Gadget SDK
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install 'git+https://github.com/meta/muse-gadget-sdk@04ecfc85d6fa0ace66248d7dc781fc690ac39f21#subdirectory=linux'
+      - name: Run Python test suites
+        env:
+          PYTHONPATH: standalone
+        run: |
+          python -m unittest test_voice
+          python -m unittest discover -s controls
+          python -m unittest discover -s standalone
+          python -m unittest discover -s duplex
+      - name: Verify reproducible notification tone
+        run: |
+          before=$(sha256sum native/overlay/echod/internal/feature/voice/assets/voice-unavailable.pcm | awk '{print $1}')
+          python native/overlay/echod/internal/feature/voice/assets/generate_tone.py
+          after=$(sha256sum native/overlay/echod/internal/feature/voice/assets/voice-unavailable.pcm | awk '{print $1}')
+          test "$before" = "$after"
+      - name: Validate CA refresh helper against runner bundle
+        run: ./standalone/refresh-ca.sh --validate-only --no-live-verify
+
+  shell-checks:
+    name: Shell syntax and ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Syntax checks
+        run: |
+          sh -n standalone/run standalone/rollback.sh standalone/provision.sh
+          bash -n duplex/install.sh standalone/refresh-ca.sh wake/build-arm.sh install-voice.sh controls/install.sh legacy/build-arm.sh legacy/install-relay.sh
+      - name: ShellCheck (warning level)
+        run: |
+          shellcheck -S warning \
+            standalone/run standalone/rollback.sh standalone/provision.sh \
+            standalone/refresh-ca.sh duplex/install.sh wake/build-arm.sh
+
+  docs-check:
+    name: Documentation links and YAML checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install PyYAML
+        run: python -m pip install pyyaml
+      - name: Check internal markdown links and YAML files
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          import yaml
+
+          root = Path(".").resolve()
+          broken = []
+          for f in sorted(p for p in root.rglob("*.md") if ".git" not in p.parts):
+              cleaned = re.sub(r"```.*?```", "", f.read_text(), flags=re.S)
+              for m in re.finditer(r"\[[^\]]+\]\(([^)]+)\)", cleaned):
+                  raw = m.group(1).strip()
+                  if raw.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  target = raw.split("#", 1)[0]
+                  if target and not (f.parent / target).resolve().exists():
+                      broken.append((str(f.relative_to(root)), raw))
+          if broken:
+              for src, dst in broken:
+                  print(f"BROKEN LINK: {src} -> {dst}")
+              raise SystemExit(1)
+
+          for yf in sorted(list((root / ".github/ISSUE_TEMPLATE").glob("*.yml")) + list((root / ".github/workflows").glob("*.yml"))):
+              data = yaml.safe_load(yf.read_text())
+              assert isinstance(data, dict) and data, f"Invalid YAML: {yf}"
+              print(f"YAML OK: {yf.relative_to(root)}")
+          PY
+
+  secret-scan:
+    name: Secret scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"

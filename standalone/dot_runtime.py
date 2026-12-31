@@ -65,6 +65,7 @@ class BoundedLogWriter:
                     tail = bytes(self.tail[-keep:]) if keep else b""
                     payload = marker + tail
                     os.ftruncate(self.fd, 0)
+                    os.lseek(self.fd, 0, os.SEEK_SET)
                     self._write_all(payload)
                     self.size = len(payload)
                 else:
