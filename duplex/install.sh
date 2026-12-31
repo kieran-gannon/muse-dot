@@ -65,7 +65,7 @@ fi
 case "$DOT" in
   -*) echo "ERROR: target host must not start with '-'" >&2; exit 2 ;;
 esac
-if [ -n "$EXPECT_BASE_ECHOD" ] && ! printf '%s' "$EXPECT_BASE_ECHOD" | grep -Eq '^[0-9a-f]{64}$'; then
+if [ -n "$EXPECT_BASE_ECHOD" ] && [[ ! "$EXPECT_BASE_ECHOD" =~ ^[0-9a-f]{64}$ ]]; then
   echo "ERROR: --expect-base-echod must be a 64-character lowercase hex SHA-256" >&2
   exit 2
 fi

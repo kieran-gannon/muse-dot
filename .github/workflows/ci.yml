@@ -45,8 +45,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Syntax checks
         run: |
-          sh -n standalone/run standalone/rollback.sh standalone/provision.sh
-          bash -n duplex/install.sh standalone/refresh-ca.sh wake/build-arm.sh install-voice.sh controls/install.sh legacy/build-arm.sh legacy/install-relay.sh
+          for s in standalone/run standalone/rollback.sh standalone/provision.sh; do
+            echo "sh -n $s"
+            sh -n "$s"
+          done
+          for s in duplex/install.sh standalone/refresh-ca.sh wake/build-arm.sh install-voice.sh controls/install.sh legacy/build-arm.sh legacy/install-relay.sh; do
+            echo "bash -n $s"
+            bash -n "$s"
+          done
       - name: ShellCheck (warning level)
         run: |
           shellcheck -S warning \
@@ -95,6 +101,9 @@ jobs:
   secret-scan:
     name: Secret scan (Gitleaks)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,4 +111,5 @@ jobs:
       - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"

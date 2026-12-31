@@ -3,7 +3,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$(realpath -m "$1")
 sdk=$(realpath "$2")
-export ZIG=$(realpath "$3")
+ZIG=$(realpath "$3")
+export ZIG
 mkdir -p "$out"
 export ZIG_GLOBAL_CACHE_DIR="$out/cache"
 export ZIG_LOCAL_CACHE_DIR="$out/local"
