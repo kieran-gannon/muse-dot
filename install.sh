@@ -341,62 +341,14 @@ fi
 echo "preflight OK: armv7l, free /data=$(df -k /data | awk 'NR==2 { print $4 }') KB"
 PREFLIGHT
 
-# Check stock TECHO5 state.json for imminent alarms/timers (best-effort; stock
-# TECHO5 does not expose a live ringing API before Muse Dot is installed).
-if [ "$FORCE_SCHEDULES" -eq 0 ]; then
-  _pre_state="$(mktemp)"
-  "${SSH_CMD[@]}" 'cat /data/misc/echolocal/state.json' >"$_pre_state"
-  python3 - "$_pre_state" <<'PY' || { rm -f "$_pre_state"; exit 1; }
-import json, sys, time
-from datetime import datetime, timezone
-
-try:
-    with open(sys.argv[1], encoding="utf-8") as fh:
-        s = json.load(fh)
-except Exception:
-    raise SystemExit("ERROR: stock /data/misc/echolocal/state.json is not valid JSON")
-now = time.time()
-
-def check_list(items, kind):
-    if not isinstance(items, list):
-        return
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        if item.get("enabled") is False:
-            continue
-        if item.get("ringing") or item.get("state") in ("ringing", "snoozed"):
-            raise SystemExit(f"ERROR: active {kind} is ringing or snoozed; stop it or pass --force-schedules")
-        for key in ("due_at", "next_fire", "fire_at", "ends_at"):
-            val = item.get(key)
-            if isinstance(val, str):
-                try:
-                    dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
-                    if dt.tzinfo is None:
-                        dt = dt.replace(tzinfo=timezone.utc)
-                    delta = dt.timestamp() - now
-                    if -60 <= delta <= 120:
-                        raise SystemExit(f"ERROR: {kind} is due within 2 minutes; wait or pass --force-schedules")
-                except ValueError:
-                    pass
-        rem = item.get("remaining_seconds")
-        if isinstance(rem, (int, float)) and 0 <= rem <= 120 and item.get("state") in ("running", "scheduled"):
-            raise SystemExit(f"ERROR: {kind} is due within 2 minutes; wait or pass --force-schedules")
-
-alarms = s.get("alarms")
-if isinstance(alarms, dict):
-    check_list(alarms.get("items") or alarms.get("list") or [], "alarm")
-else:
-    check_list(alarms or [], "alarm")
-timers = s.get("timers")
-if isinstance(timers, dict):
-    check_list(timers.get("items") or timers.get("list") or [], "timer")
-else:
-    check_list(timers or [], "timer")
-print("stock schedule check OK (no imminent alarms/timers found)")
-PY
-  rm -f "$_pre_state"
-fi
+# Recheck just before stopping echod: builds and provisioning may take minutes.
+check_schedules() {
+  if [ "$FORCE_SCHEDULES" -eq 0 ]; then
+    "${SSH_CMD[@]}" 'cat /data/misc/echolocal/state.json' |
+      python3 "$REPO_ROOT/standalone/check_schedules.py" "$TIMEZONE"
+  fi
+}
+check_schedules
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "DRY RUN complete. No changes were made to $DOT or the local tree."
@@ -461,7 +413,7 @@ cleanup() {
     if [ "$ARM_ROLLBACK" -eq 1 ]; then
       ARM_ROLLBACK=0
       echo "ERROR: install failed after cutover began; restoring stock TECHO5 on $DOT..." >&2
-      if "${SSH_CMD[@]}" 'sh /data/rootdot/backup/rollback-stock.sh'; then
+      if "${SSH_CMD[@]}" "MUSE_INSTALL_TX='$TX_ID' sh /data/rootdot/backup/rollback-stock.sh"; then
         if "${SSH_CMD[@]}" 'ts=$(date +%Y%m%d%H%M%S); mv /data/rootdot "/data/rootdot.aborted.$ts" && echo "archived /data/rootdot as /data/rootdot.aborted.$ts"'; then
           echo "Restored stock TECHO5 on $DOT; partial install archived under /data/rootdot.aborted.* (safe to inspect/delete)." >&2
         else
@@ -470,13 +422,14 @@ cleanup() {
       else
         echo "ERROR: automatic stock rollback failed. Recover over SSH with:" >&2
         echo "  ssh $DOT 'sh /data/rootdot/backup/rollback-stock.sh'" >&2
-        echo "  If echod is still held stopped after verifying /usr/local/bin/echod:" >&2
-        echo "  ssh $DOT 'rm -f /run/techo5/hold && kill -HUP 1'" >&2
+        echo "  Verify hold ownership before recovery. Never remove another maintenance hold." >&2
       fi
     elif [ "$DOT_ROOT_CREATED" -eq 1 ] && [ "$CUTOVER_REACHED" -eq 0 ]; then
       echo "ERROR: install failed before cutover; cleaning up transaction-owned /data/rootdot ($TX_ID)..." >&2
       if ! "${SSH_CMD[@]}" "TX_ID='$TX_ID' sh -s" <<'TXCLEAN'
 set -eu
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
 MARKER=/data/rootdot/.muse-install-tx
 if [ -L /data/rootdot ] || [ ! -d /data/rootdot ]; then
   echo "WARNING: /data/rootdot is missing or a symlink; refusing cleanup" >&2
@@ -490,6 +443,12 @@ ACTUAL=$(cat "$MARKER")
 if [ "$ACTUAL" != "$TX_ID" ]; then
   echo "WARNING: transaction marker mismatch; refusing to remove /data/rootdot" >&2
   exit 1
+fi
+# A lost SSH acknowledgement can leave our hold active even though the
+# stock files are untouched. Never release another maintenance operation.
+if [ -f /run/techo5/hold ] && [ "$(cat /run/techo5/hold)" = "$TX_ID" ]; then
+  rm /run/techo5/hold
+  kill -HUP 1
 fi
 rm -rf /data/rootdot
 echo "removed transaction-owned /data/rootdot"
@@ -555,8 +514,8 @@ mkdir -m 700 /data/rootdot
 printf '%s\n' "$TX_ID" >/data/rootdot/.muse-install-tx
 chown 0:0 /data/rootdot /data/rootdot/.muse-install-tx
 chmod 600 /data/rootdot/.muse-install-tx
-mkdir -m 700 /data/rootdot/muse /data/rootdot/stage /data/rootdot/backup /data/rootdot/pair-import
-chown 0:0 /data/rootdot/muse /data/rootdot/stage /data/rootdot/backup /data/rootdot/pair-import
+mkdir -m 700 /data/rootdot/muse /data/rootdot/stage /data/rootdot/backup.initial /data/rootdot/pair-import
+chown 0:0 /data/rootdot/muse /data/rootdot/stage /data/rootdot/backup.initial /data/rootdot/pair-import
 CLAIM
 DOT_ROOT_CREATED=1
 
@@ -620,7 +579,7 @@ set -eu
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-BACKUP=/data/rootdot/backup
+BACKUP=/data/rootdot/backup.initial
 STAGE=/data/rootdot/stage
 if [ -e /run/techo5/hold ]; then
   echo "ERROR: /run/techo5/hold already present" >&2
@@ -653,21 +612,37 @@ sync
 sha256sum -c SHA256SUMS >/dev/null
 DOTSH
 
-# Stop echod under hold, then capture the FINAL consistent state.json snapshot.
-CUTOVER_REACHED=1
-ARM_ROLLBACK=1
-
-"${SSH_CMD[@]}" 'sh -se' <<'DOTSH'
+# Keep the verified initial snapshot intact. Publish the complete final
+# directory with one rename, never a new state paired with an old manifest.
+check_schedules
+"${SSH_CMD[@]}" "TX_ID='$TX_ID' sh -se" <<'DOTSH'
 set -eu
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
-
-BACKUP=/data/rootdot/backup
-if [ -e /run/techo5/hold ]; then
-  echo "ERROR: /run/techo5/hold appeared before cutover" >&2
+cd /data/rootdot
+test "$(cat .muse-install-tx)" = "$TX_ID"
+test ! -e backup
+mkdir -m 700 backup.next
+for f in echod inittab rollback-stock.sh; do
+  ln "backup.initial/$f" "backup.next/$f"
+done
+HOLD=/run/techo5/hold
+CLAIM=/run/techo5/.muse-$TX_ID
+resume_stock() {
+  if [ -f "$HOLD" ] && [ "$(cat "$HOLD")" = "$TX_ID" ]; then
+    rm "$HOLD"
+    kill -HUP 1
+  fi
+  rm -f "$CLAIM"
+}
+trap resume_stock EXIT
+umask 077
+printf '%s\n' "$TX_ID" >"$CLAIM"
+if ! ln -T "$CLAIM" "$HOLD"; then
+  echo "ERROR: cannot claim /run/techo5/hold before cutover" >&2
   exit 1
 fi
-touch /run/techo5/hold
+rm "$CLAIM"
 mkdir -p /data/misc/echolocal/models
 killall -TERM echod
 n=0
@@ -681,27 +656,27 @@ if pidof echod >/dev/null 2>&1; then
 fi
 if pidof echod >/dev/null 2>&1; then
   echo "ERROR: echod did not stop" >&2
-  rm -f /run/techo5/hold
   exit 1
 fi
 
-# Capture final consistent state.json AFTER echod has fully stopped.
-cd "$BACKUP"
-cp -p /data/misc/echolocal/state.json state.json.new
-chown 0:0 state.json.new
-chmod 600 state.json.new
-sync
-mv state.json.new state.json
-sha256sum echod inittab state.json >SHA256SUMS.new
-chown 0:0 SHA256SUMS.new
-chmod 600 SHA256SUMS.new
-sync
-mv SHA256SUMS.new SHA256SUMS
-sync
+cd backup.next
+cp -p /data/misc/echolocal/state.json state.json
+chown 0:0 state.json
+chmod 600 state.json
+sha256sum echod inittab state.json >SHA256SUMS
+chmod 600 SHA256SUMS
 sha256sum -c SHA256SUMS >/dev/null
-echo "FINAL_BACKUP_OK: echod $(sha256sum echod | awk '{ print $1 }')"
+sync
+cd ..
+mv backup.next backup
+sync
+echo "FINAL_BACKUP_OK"
+trap - EXIT
 DOTSH
 
+# Only our own verified snapshot can now be used for rollback.
+CUTOVER_REACHED=1
+ARM_ROLLBACK=1
 echo "Generating device configuration from final post-stop state.json..."
 "${SSH_CMD[@]}" 'cat /data/rootdot/backup/state.json' >"$T/stock-state.json"
 python3 "$REPO_ROOT/standalone/configure.py" "$T/config" <"$T/stock-state.json"
@@ -730,7 +705,7 @@ export PATH
 MUSE=/data/rootdot/muse
 CHROOT=$MUSE/root
 cd /data/rootdot
-if [ ! -e /run/techo5/hold ]; then
+if [ "$(cat /run/techo5/hold)" != "$(cat .muse-install-tx)" ]; then
   echo "ERROR: expected /run/techo5/hold before applying" >&2
   exit 1
 fi
@@ -778,6 +753,7 @@ chown 0:0 /data/misc/echolocal/state.json
 chmod 600 /data/misc/echolocal/state.json
 sync
 
+test "$(cat /run/techo5/hold)" = "$(cat .muse-install-tx)"
 rm /run/techo5/hold
 kill -HUP 1
 
@@ -872,6 +848,14 @@ if [ "$ok" -ne 1 ]; then
   tail -n 20 /run/muse-voice.log >&2 2>/dev/null || true
   exit 1
 fi
+# The standalone daemon also starts hey-muse. Its old log entry must not
+# count as evidence that the next daemon initialized the detector.
+log=/data/techo5-linux/echod.log
+if [ -f "$log" ]; then
+  stat -c '%i %s' "$log" >/data/rootdot/stage/wake-log-position
+else
+  echo '0 0' >/data/rootdot/stage/wake-log-position
+fi
 echo "SUPERVISION_OK link=$lp voice=$vp"
 DOTSH
 
@@ -918,10 +902,18 @@ pidof hey-muse >/dev/null 2>&1 || { echo "ERROR: hey-muse is not running" >&2; e
 # 2. Wake word readiness in echod.log.
 n=0
 wok=0
+log=/data/techo5-linux/echod.log
+read -r inode before </data/rootdot/stage/wake-log-position
 while [ "$n" -lt 30 ]; do
-  if grep -q 'wake word ready.*id=hey_muse' /data/techo5-linux/echod.log 2>/dev/null; then
-    wok=1
-    break
+  if [ -f "$log" ]; then
+    offset=$before
+    if [ "$(stat -c %i "$log")" != "$inode" ] || [ "$(stat -c %s "$log")" -lt "$before" ]; then
+      offset=0
+    fi
+    if tail -c "+$((offset + 1))" "$log" | grep -q 'wake word ready.*id=hey_muse'; then
+      wok=1
+      break
+    fi
   fi
   sleep 1
   n=$((n + 1))
@@ -970,7 +962,7 @@ if ! "${SSH_CMD[@]}" 'sh -se' <<'DOTSH'
 set -eu
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
-for d in /data/rootdot/stage /data/rootdot/config; do
+for d in /data/rootdot/stage /data/rootdot/config /data/rootdot/backup.initial; do
   if [ -e "$d" ] && [ ! -L "$d" ]; then
     rm -rf "$d"
   fi

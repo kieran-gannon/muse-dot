@@ -6,9 +6,13 @@ All notable changes to Muse Dot are documented here. Format follows [Keep a Chan
 
 ### Added
 - Unified fresh-install workflow: `./install.sh` builds the pinned artifacts, provisions the Alpine chroot, installs standalone Muse Dot with verified backups, and hands off to `duplex/install.sh` for permanent continuous-call operation (half-duplex by default; experimental full-duplex opt-in), with transaction-scoped cleanup and automatic stock-TECHO5 rollback on failure.
-- `standalone/rollback-stock.sh` restores the pre-install `echod`, `/etc/inittab`, and `state.json` saved in `/data/rootdot/backup/`, with guaranteed `/run/techo5/hold` cleanup traps and recovery instructions.
+- `standalone/rollback-stock.sh` restores the pre-install `echod`, `/etc/inittab`, and `state.json` saved in `/data/rootdot/backup/`, with maintenance hold ownership checks and recovery instructions.
 - Physical second-device acceptance checklist (`docs/fresh-device-testing.md`).
 - End-to-end simulated installer and stock-rollback test coverage (`test_install.py`, `standalone/test_rollback_stock.py`), with CI syntax and ShellCheck coverage for the new scripts.
+
+### Fixed
+- Check TECHO5 timer finish times, snoozes and local alarm schedules twice before stopping the stock daemon.
+- Publish the verified stock snapshot and its checksums together. Reject competing maintenance holds and ignore stale wake readiness messages.
 
 ## [0.2.0] - 2026-12-31
 

@@ -61,6 +61,11 @@ STATE=/data/misc/echolocal/state.json
 HOLD=/run/techo5/hold
 ALLOWED=" echod inittab state.json "
 
+HOLD_TAG=${MUSE_INSTALL_TX:-rollback-$$}
+owns_hold() {
+  [ ! -L "$HOLD" ] && [ -f "$HOLD" ] && [ "$(cat "$HOLD")" = "$HOLD_TAG" ]
+}
+
 HOLD_TAKEN=0
 ECHOD_DIRTY=0
 ECHOD_VERIFIED=0
@@ -70,7 +75,7 @@ cleanup_on_exit() {
   trap - EXIT
   rm -f "$DEST.rollback-new" /etc/inittab.rollback-new "$STATE.rollback-new" 2>/dev/null || true
   if [ "$_rc" -ne 0 ]; then
-    if [ "$HOLD_TAKEN" -eq 1 ]; then
+    if [ "$HOLD_TAKEN" -eq 1 ] && owns_hold; then
       if [ "$ECHOD_DIRTY" -eq 0 ] || [ "$ECHOD_VERIFIED" -eq 1 ]; then
         rm -f "$HOLD" 2>/dev/null || true
         kill -HUP 1 2>/dev/null || true
@@ -247,14 +252,29 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
+# Acquire the hold before changing flags. Only the installer can hand off
+# a hold it already owns; manual rollback must not take another job's hold.
+if [ -e "$HOLD" ] || [ -L "$HOLD" ]; then
+  if [ -z "${MUSE_INSTALL_TX:-}" ] || ! owns_hold; then
+    log "ERROR: another maintenance operation owns $HOLD"
+    exit 1
+  fi
+else
+  claim=$(mktemp /run/techo5/.rollback.XXXXXX)
+  printf '%s\n' "$HOLD_TAG" >"$claim"
+  if ! ln -T "$claim" "$HOLD"; then
+    rm -f "$claim"
+    exit 1
+  fi
+  rm -f "$claim"
+fi
+HOLD_TAKEN=1
 trap cleanup_on_exit EXIT
 
 # 1. Disable Muse Dot supervision so services cannot respawn mid-restore.
 if [ -e "$MUSE_DIR" ]; then
   rm -f "$MUSE_DIR/enabled" "$MUSE_DIR/duplex.enabled" /run/muse-duplex.enabled
 fi
-touch "$HOLD"
-HOLD_TAKEN=1
 stop_verified_service duplex "/opt/muse-duplex/duplex.py"
 stop_verified_service voice "-m dot_runtime voice"
 stop_verified_service link "-m dot_runtime link"
@@ -305,6 +325,7 @@ rm -f /usr/local/bin/hey-muse
 sync
 
 # 4. Release the hold and reload BusyBox init with the original inittab.
+owns_hold || { log "ERROR: maintenance hold changed during rollback"; exit 1; }
 rm -f "$HOLD"
 HOLD_TAKEN=0
 kill -HUP 1

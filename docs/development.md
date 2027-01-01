@@ -30,6 +30,16 @@ PYTHONPATH=standalone python -m unittest discover -s standalone
 PYTHONPATH=standalone python -m unittest discover -s duplex
 ```
 
+### Optional ARM BusyBox tests
+
+On Linux with `qemu-arm-static` or `qemu-arm`, point the simulator at a trusted static ARMv7 BusyBox binary from your TECHO5 build.
+
+```sh
+MUSE_TEST_ARM_BUSYBOX=/path/to/busybox.static python -m unittest test_install.InstallEndToEndTests
+```
+
+The emulator runs the shell and selected utilities including tar, link creation and checksum verification. Tests use temporary directories and simulated SSH. Package installation, ownership, init, audio, pairing and the final duplex installer still use test doubles. This does not validate a complete ARM OS installation.
+
 ### Go Tests (TECHO5 Overlays)
 
 After running `MUSE_DUPLEX=1 python3 wake/build-daemon.py` (which creates `local/ww/techo5` and `local/ww/duplex.json`):
@@ -44,8 +54,8 @@ After running `MUSE_DUPLEX=1 python3 wake/build-daemon.py` (which creates `local
 ### Shell Syntax Checks
 
 ```sh
-sh -n standalone/run standalone/rollback.sh standalone/rollback-stock.sh standalone/provision.sh
-bash -n install.sh duplex/install.sh wake/build-arm.sh
+for f in standalone/run standalone/rollback.sh standalone/rollback-stock.sh standalone/provision.sh; do sh -n "$f" || exit 1; done
+for f in install.sh duplex/install.sh wake/build-arm.sh; do bash -n "$f" || exit 1; done
 ```
 
 ## Building Variants

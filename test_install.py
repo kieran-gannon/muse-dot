@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -80,6 +81,8 @@ def make_repo(base: Path, artifacts=True) -> Path:
     repo = base / "repo"
     repo.mkdir()
     shutil.copy(INSTALL, repo / "install.sh")
+    (repo / "standalone").mkdir()
+    shutil.copy(REPO / "standalone/check_schedules.py", repo / "standalone")
     if artifacts:
         for rel in ("local/ww/echod", "local/ww/echod-duplex", "local/ww/arm/hey-muse"):
             p = repo / rel
@@ -367,6 +370,11 @@ def save_sim():
 
 # Identify phase for fault injection / simulated events.
 if "cat /data/misc/echolocal/state.json" == cmd.strip():
+    if fail_phase == "late_timer" and (root / "data/rootdot/backup.initial/SHA256SUMS").exists():
+        from datetime import datetime, timedelta, timezone
+        due = (datetime.now(timezone.utc) + timedelta(seconds=45)).isoformat()
+        print(json.dumps({"timers":{"local":[{"finish":due}]}}))
+        sys.exit(0)
     sys.stdout.buffer.write((root / "data/misc/echolocal/state.json").read_bytes())
     sys.exit(0)
 if "cat /data/rootdot/backup/state.json" == cmd.strip():
@@ -383,7 +391,7 @@ if fail_phase == "alpine" and "apk --root" in text:
     os.environ["SIM_APK_FAIL"] = "1"
 if fail_phase == "post_stop" and "FINAL_BACKUP_OK" in text:
     # Stop echod under hold then fail while saving final state.json.
-    text = text.replace("cp -p /data/misc/echolocal/state.json state.json.new", "echo SIMULATED_POST_STOP_FAIL >&2; exit 1")
+    text = text.replace("cp -p /data/misc/echolocal/state.json state.json", "echo SIMULATED_POST_STOP_FAIL >&2; exit 1")
 if fail_phase == "startup" and "SUPERVISION_OK" in text:
     text = text.replace('while [ "$n" -lt 60 ]; do', 'while [ "$n" -lt 1 ]; do')
     os.environ["SIM_SUPERVISION_FAIL"] = "1"
@@ -400,7 +408,11 @@ if fail_phase == "mismatch_tx" and "cd /data/rootdot/stage && tar xf -" in cmd:
     sys.exit(1)
 if fail_phase == "external_hold" and 'rollback-stock.sh" rollback-stock.sh' in text:
     (root / "run/techo5/hold").write_text("")
-if fail_phase == "late_schedule" and "FINAL_BACKUP_OK" in text:
+if fail_phase == "late_hold" and "FINAL_BACKUP_OK" in text:
+    (root / "run/techo5/hold").write_text("external")
+if fail_phase == "manifest_gap" and "FINAL_BACKUP_OK" in text:
+    text = text.replace("mv backup.next backup", "echo SIMULATED_PUBLISH_FAIL >&2; exit 1")
+if fail_phase in ("late_schedule", "manifest_gap") and "FINAL_BACKUP_OK" in text:
     # Simulate a user adding an alarm right before echod stops.
     p = root / "data/misc/echolocal/state.json"
     st = json.loads(p.read_text())
@@ -468,6 +480,22 @@ def make_e2e_mocks(root: Path):
         src = shutil.which(tool)
         if src and not (bindir / tool).exists():
             (bindir / tool).symlink_to(src)
+
+    # Optional ARM user-mode run. Never change host binaries or symlink targets.
+    arm = os.environ.get("MUSE_TEST_ARM_BUSYBOX")
+    if arm:
+        qemu = shutil.which("qemu-arm-static") or shutil.which("qemu-arm")
+        if not qemu:
+            raise RuntimeError("MUSE_TEST_ARM_BUSYBOX requires qemu-arm-static or qemu-arm")
+        binary = bindir / "busybox"
+        shutil.copyfile(arm, binary)
+        binary.chmod(0o700)
+        for tool in ("sh", "ln", "tar", "sha256sum", "grep", "chmod", "cp", "awk", "cat", "mkdir"):
+            wrapper = bindir / tool
+            wrapper.unlink(missing_ok=True)
+            argv = shlex.join([qemu, str(binary), tool])
+            wrapper.write_text(f'#!/bin/sh\nexec {argv} "$@"\n')
+            wrapper.chmod(0o700)
 
     # Mock uname, df, apk, pidof, kill, killall, sync, sleep, netstat, chown, stat, umount.
     (bindir / "uname").write_text("#!/bin/sh\necho armv7l\n")
@@ -710,6 +738,8 @@ class InstallEndToEndTests(unittest.TestCase):
             "(sim / 'proc/100/exe').symlink_to(sim / 'usr/local/bin/echod')\n"
             "(sim / 'data/rootdot/muse/duplex.enabled').write_text('')\n"
             "(sim / 'run/muse-duplex.enabled').write_text('')\n"
+            "if not os.environ.get('SIM_STALE_WAKE'):\n"
+            "    with (sim / 'data/techo5-linux/echod.log').open('a') as f: print('wake word ready id=hey_muse', file=f)\n"
             "sock_p = sim / 'data/rootdot/muse/root/run/musegadget/duplex.sock'\n"
             "sock_p.parent.mkdir(parents=True, exist_ok=True)\n"
             "if not sock_p.exists():\n"
@@ -844,15 +874,38 @@ class InstallEndToEndTests(unittest.TestCase):
         self.assertFalse((self.sim / "data/rootdot").exists())
         self.assertEqual((self.sim / "usr/local/bin/echod").read_bytes(), self.stock_echod)
 
-    def test_e2e_post_stop_failure_auto_rolls_back_and_clears_hold(self):
+    def test_e2e_post_stop_failure_resumes_unmodified_stock(self):
         r = self.run_e2e(extra_env={"SIM_FAIL_PHASE": "post_stop"})
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("restoring stock TECHO5", r.stderr)
+        self.assertIn("SIMULATED_POST_STOP_FAIL", r.stderr)
+        self.assertTrue((self.sim / "echod.running").exists())
         self.assertEqual((self.sim / "usr/local/bin/echod").read_bytes(), self.stock_echod)
-        self.assertEqual((self.sim / "etc/inittab").read_bytes(), self.stock_inittab)
         self.assertFalse((self.sim / "run/techo5/hold").exists())
-        aborted = list((self.sim / "data").glob("rootdot.aborted.*"))
-        self.assertEqual(len(aborted), 1)
+        self.assertFalse((self.sim / "data/rootdot").exists())
+
+    def test_publication_failure_keeps_late_state_and_resumes_stock(self):
+        r = self.run_e2e(extra_env={"SIM_FAIL_PHASE": "manifest_gap"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("SIMULATED_PUBLISH_FAIL", r.stderr)
+        self.assertNotIn("automatic stock rollback failed", r.stderr)
+        self.assertIn("late-alarm", (self.sim / "data/misc/echolocal/state.json").read_text())
+        self.assertFalse((self.sim / "run/techo5/hold").exists())
+        self.assertTrue((self.sim / "echod.running").exists())
+        self.assertFalse((self.sim / "data/rootdot").exists())
+
+    def test_late_external_hold_survives(self):
+        r = self.run_e2e(extra_env={"SIM_FAIL_PHASE": "late_hold"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("restoring stock", r.stderr)
+        self.assertEqual((self.sim / "run/techo5/hold").read_text(), "external")
+        self.assertTrue((self.sim / "echod.running").exists())
+
+    def test_rechecks_native_timer_just_before_cutover(self):
+        r = self.run_e2e(extra_env={"SIM_FAIL_PHASE": "late_timer"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("timer is due", r.stderr)
+        self.assertTrue((self.sim / "echod.running").exists())
+        self.assertFalse((self.sim / "data/rootdot").exists())
 
     def test_e2e_configure_failure_auto_rolls_back(self):
         (self.repo / "standalone/configure.py").write_text("raise SystemExit('bad config')\n")
@@ -904,6 +957,12 @@ class InstallEndToEndTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("Muse registration check failed", r.stderr)
         self.assertNotIn("Muse Dot installed on", r.stdout)
+
+    def test_standalone_wake_message_does_not_prove_final_daemon_ready(self):
+        r = self.run_e2e(extra_env={"SIM_STALE_WAKE": "1"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("wake word ready line", r.stderr)
+        self.assertIn("wake word ready", (self.sim / "data/techo5-linux/echod.log").read_text())
 
     def test_e2e_verify_rejects_invalid_clock(self):
         r = self.run_e2e(extra_env={"SIM_CLOCK_INVALID": "1"})

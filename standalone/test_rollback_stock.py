@@ -315,6 +315,15 @@ class RollbackStockLiveTests(unittest.TestCase):
             ["sh", str(script), *args], capture_output=True, text=True, env=env, timeout=30
         )
 
+    def test_rollback_refuses_external_hold_before_disabling_services(self):
+        hold = self.root / "run/techo5/hold"
+        hold.write_text("maintenance")
+        result = self.run_live([str(self.backup)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(hold.read_text(), "maintenance")
+        self.assertTrue((self.root / "data/rootdot/muse/enabled").exists())
+        self.assertTrue((self.root / "echod.running").exists())
+
     def test_live_full_rollback_restores_all_and_clears_hold(self):
         r = self.run_live([str(self.backup)])
         self.assertEqual(r.returncode, 0, r.stderr)

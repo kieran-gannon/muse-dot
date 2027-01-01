@@ -1,6 +1,6 @@
 # Rollback & Recovery
 
-Muse Dot provides three rollback levels depending on what you need to undo (plus a pre-install stock TECHO5 restore for fresh installs, in section 6). None of them overwrite your alarms, timers, Wi-Fi config, Tailscale config, or Muse pairing files.
+Muse Dot provides three rollback levels depending on what you need to undo (plus a pre-install stock TECHO5 restore for fresh installs, in section 6). Stock restore replaces scheduled alarms and timers with the pre-install snapshot unless you use `--keep-state`.
 
 ## 1. Temporarily Disable Continuous Calls (Fastest)
 
@@ -90,7 +90,9 @@ If a fresh standalone installation fails before reaching a working state:
 
 `./install.sh` saves the stock `/usr/local/bin/echod`, `/etc/inittab`, and `/data/misc/echolocal/state.json` in `/data/rootdot/backup/` and copies `rollback-stock.sh` there. If a step fails after cutover, the installer runs it automatically and archives `/data/rootdot` as `/data/rootdot.aborted.<timestamp>`.
 
-To return to stock TECHO5 manually:
+An existing maintenance hold blocks manual rollback. If an installation loses power or SSH, inspect `/run/techo5/hold`, `/data/rootdot/.muse-install-tx` and the backup directory before retrying. Never clear a hold owned by another operation. If the final backup was never published, the stock binaries and live state have not been replaced. The installer uses `backup.initial` and `backup.next` only for staging.
+
+To return to stock TECHO5 manually, run the dry run first and then choose **one** restore command.
 
 ```sh
 ssh root@dot.local sh /data/rootdot/backup/rollback-stock.sh --dry-run
