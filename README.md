@@ -96,6 +96,7 @@ BusyBox `init` supervises `echod`, `link`, `voice`, and `duplex` directly in the
 | [Hardware](docs/hardware.md) | Supported device, firmware, and build machine specs |
 | [Architecture](docs/architecture.md) | Process layout, audio pipeline, IPC, and resource usage |
 | [Installation](docs/installation.md) | Install the standalone runtime and enable continuous calls |
+| [Fresh Device Testing](docs/fresh-device-testing.md) | Chronological acceptance checklist for an untouched Echo Dot 2 |
 | [Pairing](docs/pairing.md) | One-time BLE pairing and credential migration |
 | [Configuration](docs/configuration.md) | Timezone, wake/audio settings, persistent flags, init entries |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnostics for wake, voice, controls, boot, and logs |
@@ -139,8 +140,8 @@ Full guide: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Roadmap
 
-* Test a fresh, zero-to-duplex install on a second Echo Dot 2.
-* Unified fresh + duplex installer consolidating standalone setup and full-duplex upgrade.
+* Test a fresh, zero-to-continuous-calls install end-to-end on a second Echo Dot 2.
+* Verify stock-to-Muse rollback and recovery on real hardware.
 * Better interruption discrimination and tuned AEC thresholds across rooms/volumes.
 * Add Go overlay tests to the existing CI workflow.
 

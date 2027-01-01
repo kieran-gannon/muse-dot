@@ -94,7 +94,8 @@ To return to stock TECHO5 manually:
 
 ```sh
 ssh root@dot.local sh /data/rootdot/backup/rollback-stock.sh --dry-run
-ssh root@dot.local sh /data/rootdot/backup/rollback-stock.sh
+ssh root@dot.local sh /data/rootdot/backup/rollback-stock.sh --keep-state   # preserve current schedules/settings
+ssh root@dot.local sh /data/rootdot/backup/rollback-stock.sh                # also restore pre-install state.json
 ```
 
-The helper verifies `SHA256SUMS`, ownership, and permissions before stopping Muse Dot services, restoring the three files atomically, removing `/usr/local/bin/hey-muse`, and reloading BusyBox init. It leaves `/data/rootdot` in place (chroot, rollback backups, and pairing copies); remove it once the Dot is confirmed healthy.
+The helper verifies `SHA256SUMS`, ownership, and permissions before stopping Muse Dot services, restoring the files atomically (verifying restored `echod` SHA-256), removing `/usr/local/bin/hey-muse`, and reloading BusyBox init. Its `EXIT` trap clears `/run/techo5/hold` and signals `init` if aborted while `echod` is still safe; if `echod` restoration itself fails, it preserves the hold and backup and prints manual recovery steps. Pass `--keep-state` to keep the current `/data/misc/echolocal/state.json` instead of restoring the pre-install snapshot (avoiding silent loss of alarms or timers created after installation). It leaves `/data/rootdot` in place (chroot, rollback backups, and pairing copies); remove it once the Dot is confirmed healthy.

@@ -9,7 +9,7 @@
 | `duplex/` | Continuous-call Python bridge (`duplex.py`), Go mic/voice overlays (`mic.go`, `voice.go`), reproducible installer (`install.sh`), and unit tests |
 | `standalone/` | BusyBox supervisor (`run`), rollback scripts (`rollback.sh`, `rollback-stock.sh`), `dot_runtime.py`, `dot_audio.py`, `configure.py`, `provision.sh`, tests, and archived 5-turn prototype (`LIVE.md`, `live.*`) |
 | `controls/` | Five allowlisted Muse gadget command definitions (`commands/*.json`), `dot.py`, schema generator (`define.py`), tests, and archived Tailscale gateway (`gateway.go`, `install.sh`) |
-| `install.sh`, `test_install.py` | Unified fresh zero-to-full-duplex installer and its CLI/dry-run tests |
+| `install.sh`, `test_install.py` | Unified fresh zero-to-continuous-calls installer and its CLI/dry-run/simulated E2E tests |
 | `voice.py`, `test_voice.py` | Loopback HTTP streaming voice server and tests |
 | `probe.py` | USB serial console diagnostic helper (`/dev/ttyACM0`) |
 | `legacy/` | Archived earlier mini-PC text/voice prototypes (`legacy/README.md`, `legacy/mini-pc.md`) — requires private sibling `../rootdot` tree |

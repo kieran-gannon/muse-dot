@@ -11,7 +11,7 @@ Muse Dot turns a rooted 2nd-generation Amazon Echo Dot (Biscuit, `RS03QR`) runni
 5. **Upgrade to persistent conversation mode:** Build `echod-duplex` and run `./duplex/install.sh` to install permanently on flash with BusyBox supervision, crash recovery, and verified rollback backups. See [installation.md#upgrade-to-persistent-conversation-mode](installation.md#upgrade-to-persistent-conversation-mode).
 6. **Configure and verify:** Adjust timezone or wake/speaker settings if needed ([configuration.md](configuration.md)), test wake, follow-ups, timers, alarms, and a controlled reboot.
 
-Once TECHO5 is on the Dot and the pairing files are exported, `./install.sh root@dot.local --pair-dir ./muse-pair` performs steps 3–5 in one command ([installation.md](installation.md#unified-fresh-installer)).
+Once TECHO5 is on the Dot and the pairing files are exported, `./install.sh root@dot.local --pair-dir ./muse-pair` performs steps 3–5 in one command with half-duplex continuous calls as the default ([installation.md](installation.md#unified-fresh-installer)). For a clean stock-device acceptance run, follow [fresh-device-testing.md](fresh-device-testing.md).
 
 ## Prerequisites Checklist
 

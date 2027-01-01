@@ -6,7 +6,7 @@ This guide covers building and installing Muse Dot from a rooted **Echo Dot 2 (B
 
 ## Unified Fresh Installer
 
-After TECHO5 is installed on the Dot (Phase 1) and pairing files are exported (Phase 5), `./install.sh` performs the rest in one command: builds the pinned artifacts, stages them, creates the Alpine chroot, switches the daemon to standalone Muse Dot, and hands off to `duplex/install.sh` for permanent full-duplex operation.
+After TECHO5 is installed on the Dot (Phase 1) and pairing files are exported (Phase 5), `./install.sh` performs the rest in one command: builds the pinned artifacts, stages them, creates the Alpine chroot, switches the daemon to standalone Muse Dot, hands off to `duplex/install.sh` for permanent continuous-call operation (**half-duplex by default**; experimental full-duplex opt-in), and verifies registration, wake readiness, and local controls.
 
 ```sh
 ./install.sh root@dot.local --pair-dir ./muse-pair --dry-run
@@ -16,8 +16,10 @@ After TECHO5 is installed on the Dot (Phase 1) and pairing files are exported (P
 - `--pair-dir DIR` must contain `identity.json`, `pairing.json`, and `sdk_token` from [pairing.md](pairing.md), plus `muse-ca.pem` or `ca-certificates.crt`. Use `--ca-bundle FILE` to override the CA bundle path.
 - `--timezone ZONE` sets the local control timezone (default `America/New_York`); `--zig` and `--sdk` point at the Zig 0.13.0 binary and a pinned `muse-gadget-sdk` checkout; `--rebuild` forces all three artifacts to rebuild; repeatable `--ssh-opt` flags (or legacy `--ssh-opts`) are forwarded to SSH and to `duplex/install.sh`.
 - It refuses any Dot that already has `/data/rootdot`; existing installs keep using `./duplex/install.sh` ([upgrading.md](upgrading.md)).
-- A failure before cutover removes the partial `/data/rootdot`. A failure after cutover runs `/data/rootdot/backup/rollback-stock.sh` to restore the stock TECHO5 `echod`, `/etc/inittab`, and `state.json`, then archives the partial install as `/data/rootdot.aborted.<timestamp>`.
-- A failure in the final full-duplex step leaves the Dot on verified standalone Muse Dot, using `duplex/install.sh`'s own auto-rollback; fix the cause and re-run `./duplex/install.sh`.
+- A failure before cutover removes the transaction-owned partial `/data/rootdot` (verified via `.muse-install-tx`). A failure after cutover runs `/data/rootdot/backup/rollback-stock.sh` to restore the stock TECHO5 `echod`, `/etc/inittab`, and `state.json`, then archives the partial install as `/data/rootdot.aborted.<timestamp>`.
+- A failure in the final continuous-call step leaves the Dot on verified standalone Muse Dot, using `duplex/install.sh`'s own auto-rollback; fix the cause and re-run `./duplex/install.sh`.
+- Stock TECHO5 does not expose a live ringing API before Muse Dot is installed, so `./install.sh` performs a best-effort check of `state.json` for active/imminent alarms or timers (bypass with `--force-schedules` only when you have confirmed nothing is scheduled).
+- The final consistent `state.json` snapshot is taken **after** `echod` stops under `/run/techo5/hold`, and the installer verifies unrelated keys, alarms, and timers are preserved unchanged.
 
 The phase-by-phase walkthrough below remains the reference for what each automated step does.
 
