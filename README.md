@@ -25,7 +25,7 @@ Say **“Hey Muse”**, wait for the tone, and ask your question. Wait about hal
 | Pinned SDK | [meta/muse-gadget-sdk](https://github.com/meta/muse-gadget-sdk) (`04ecfc85d6fa0ace66248d7dc781fc690ac39f21`) |
 | License | [Apache-2.0](LICENSE) · [Third-party notices](docs/licensing.md) |
 
-A consolidated fresh-install walkthrough exists, but the current working device was built in stages and upgraded in place; a clean second-device install has not yet been tested end-to-end.
+A consolidated fresh-install walkthrough and the unified `./install.sh` installer exist; the current working device was built in stages and upgraded in place, so a clean second-device install has not yet been tested end-to-end.
 
 ## Features
 
@@ -79,15 +79,14 @@ BusyBox `init` supervises `echod`, `link`, `voice`, and `duplex` directly in the
 ## Quick Start
 
 1. **Install TECHO5 Dot** on a compatible Echo Dot 2 following the upstream [TECHO5 Dot guide](https://github.com/HuskerMinion/techo5-dot). Keep a recovery backup.
-2. **Build and install standalone Muse Dot** following [docs/installation.md](docs/installation.md).
-3. **Pair once** on a dedicated, clean Bluetooth LE Linux host using [docs/pairing.md](docs/pairing.md), then transfer pairing state to the Dot over SSH.
-4. **Upgrade to continuous calls** with the reproducible installer:
+2. **Pair once** on a dedicated, clean Bluetooth LE Linux host using [docs/pairing.md](docs/pairing.md) and export the pairing files.
+3. **Install Muse Dot (fresh, zero-to-continuous-calls)** with the unified installer (half-duplex by default; [full-duplex opt-in](docs/configuration.md#conversation-mode)):
    ```sh
-   MUSE_DUPLEX=1 python3 wake/build-daemon.py
-   ./duplex/install.sh root@dot.local --dry-run
-   ./duplex/install.sh root@dot.local
+   ./install.sh root@dot.local --pair-dir ./muse-pair --dry-run
+   ./install.sh root@dot.local --pair-dir ./muse-pair
    ```
-5. **Verify** wake detection, follow-up questions, timers, alarms, and a controlled reboot.
+   The installer automates build, staging, Alpine chroot setup, backup, cutover, supervision, and verification. Rooting, TECHO5 flashing, and BLE pairing stay manual. See [docs/installation.md](docs/installation.md) for the reference step-by-step walkthrough and [docs/fresh-device-testing.md](docs/fresh-device-testing.md) for the clean-device checklist.
+4. **Verify** wake detection, follow-up questions, timers, alarms, and a controlled reboot.
 
 ## Documentation
 
@@ -97,6 +96,7 @@ BusyBox `init` supervises `echod`, `link`, `voice`, and `duplex` directly in the
 | [Hardware](docs/hardware.md) | Supported device, firmware, and build machine specs |
 | [Architecture](docs/architecture.md) | Process layout, audio pipeline, IPC, and resource usage |
 | [Installation](docs/installation.md) | Install the standalone runtime and enable continuous calls |
+| [Fresh Device Testing](docs/fresh-device-testing.md) | Chronological acceptance checklist for an untouched Echo Dot 2 |
 | [Pairing](docs/pairing.md) | One-time BLE pairing and credential migration |
 | [Configuration](docs/configuration.md) | Timezone, wake/audio settings, persistent flags, init entries |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnostics for wake, voice, controls, boot, and logs |
@@ -140,8 +140,8 @@ Full guide: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Roadmap
 
-* Test a fresh, zero-to-duplex install on a second Echo Dot 2.
-* Unified fresh + duplex installer consolidating standalone setup and full-duplex upgrade.
+* Test a fresh, zero-to-continuous-calls install end-to-end on a second Echo Dot 2.
+* Verify stock-to-Muse rollback and recovery on real hardware.
 * Better interruption discrimination and tuned AEC thresholds across rooms/volumes.
 * Add Go overlay tests to the existing CI workflow.
 

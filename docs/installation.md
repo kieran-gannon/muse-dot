@@ -4,6 +4,25 @@ This guide covers building and installing Muse Dot from a rooted **Echo Dot 2 (B
 
 > **Existing Muse Dot?** Skip the fresh-install sections—they generate new credentials. Go directly to [Upgrade to persistent conversation mode](#upgrade-to-persistent-conversation-mode) or [upgrading.md](upgrading.md).
 
+## Unified Fresh Installer
+
+After TECHO5 is installed on the Dot (Phase 1) and pairing files are exported (Phase 5), `./install.sh` performs the rest in one command: builds the pinned artifacts, stages them, creates the Alpine chroot, switches the daemon to standalone Muse Dot, hands off to `duplex/install.sh` for permanent continuous-call operation (**half-duplex by default**; experimental full-duplex opt-in), and verifies registration, wake readiness, and local controls.
+
+```sh
+./install.sh root@dot.local --pair-dir ./muse-pair --dry-run
+./install.sh root@dot.local --pair-dir ./muse-pair
+```
+
+- `--pair-dir DIR` must contain `identity.json`, `pairing.json`, and `sdk_token` from [pairing.md](pairing.md), plus `muse-ca.pem` or `ca-certificates.crt`. Use `--ca-bundle FILE` to override the CA bundle path.
+- `--timezone ZONE` sets the local control timezone (default `America/New_York`); `--zig` and `--sdk` point at the Zig 0.13.0 binary and a pinned `muse-gadget-sdk` checkout; `--rebuild` forces all three artifacts to rebuild; repeatable `--ssh-opt` flags (or legacy `--ssh-opts`) are forwarded to SSH and to `duplex/install.sh`.
+- It refuses any Dot that already has `/data/rootdot`; existing installs keep using `./duplex/install.sh` ([upgrading.md](upgrading.md)).
+- Set `--timezone` to the Dot’s local time zone and check the build machine’s clock. The installer reads stock timers, snoozes and one-time or recurring alarms during preflight and again just before stopping `echod`. It looks one minute back and two minutes ahead. This is a precaution based on saved state. Stock TECHO5 has no live ringing API, and skipped alarms may still trigger the check. Use `--force-schedules` only after confirming the Dot is idle.
+- The installer claims the maintenance hold exclusively. It stops `echod` and verifies the final state and checksums in a staging directory before publishing the entire backup at `/data/rootdot/backup/`. If that fails, the installer releases its own hold and resumes the original daemon with its live state.
+- During standalone installation, a failure triggers stock rollback from the published backup. After a successful restore, the installer archives the partial installation under `/data/rootdot.aborted.<timestamp>`. Treat this directory as sensitive because it can contain pairing files.
+- The final continuous-call step has its own recovery path. If it fails, check the error and verify the current state before retrying `./duplex/install.sh`. See [recovery instructions](rollback.md).
+
+The phase-by-phase walkthrough below remains the reference for what each automated step does.
+
 ## Phase 1: Install TECHO5 Dot Firmware
 
 Follow the upstream [TECHO5 Dot instructions](https://github.com/HuskerMinion/techo5-dot) to:

@@ -1,6 +1,6 @@
 # Rollback & Recovery
 
-Muse Dot provides three rollback levels depending on what you need to undo. None of them overwrite your alarms, timers, Wi-Fi config, Tailscale config, or Muse pairing files.
+Muse Dot provides three rollback levels depending on what you need to undo (plus a pre-install stock TECHO5 restore for fresh installs, in section 6). Stock restore replaces scheduled alarms and timers with the pre-install snapshot unless you use `--keep-state`.
 
 ## 1. Temporarily Disable Continuous Calls (Fastest)
 
@@ -85,3 +85,19 @@ If a fresh standalone installation fails before reaching a working state:
 6. Restore `/data/rootdot/backup/state.json` **only if no schedules or settings changed**; otherwise restore only the original `brain` and `wake` fields into the latest stopped `state.json`.
 7. Remove `/run/techo5/hold`, run `sync && kill -HUP 1`, and verify audio, NTP, and schedules.
 8. Keep the newest pairing files privately if you plan to retry pairing/installation.
+
+## 6. Restoring Pre-Install Stock TECHO5 (Fresh Installs)
+
+`./install.sh` saves the stock `/usr/local/bin/echod`, `/etc/inittab`, and `/data/misc/echolocal/state.json` in `/data/rootdot/backup/` and copies `rollback-stock.sh` there. If a step fails after cutover, the installer runs it automatically and archives `/data/rootdot` as `/data/rootdot.aborted.<timestamp>`.
+
+An existing maintenance hold blocks manual rollback. If an installation loses power or SSH, inspect `/run/techo5/hold`, `/data/rootdot/.muse-install-tx` and the backup directory before retrying. Never clear a hold owned by another operation. If the final backup was never published, the stock binaries and live state have not been replaced. The installer uses `backup.initial` and `backup.next` only for staging.
+
+To return to stock TECHO5 manually, run the dry run first and then choose **one** restore command.
+
+```sh
+ssh root@dot.local sh /data/rootdot/backup/rollback-stock.sh --dry-run
+ssh root@dot.local sh /data/rootdot/backup/rollback-stock.sh --keep-state   # preserve current schedules/settings
+ssh root@dot.local sh /data/rootdot/backup/rollback-stock.sh                # also restore pre-install state.json
+```
+
+The helper verifies `SHA256SUMS`, ownership, and permissions before stopping Muse Dot services, restoring the files atomically (verifying restored `echod` SHA-256), removing `/usr/local/bin/hey-muse`, and reloading BusyBox init. Its `EXIT` trap clears `/run/techo5/hold` and signals `init` if aborted while `echod` is still safe; if `echod` restoration itself fails, it preserves the hold and backup and prints manual recovery steps. Pass `--keep-state` to keep the current `/data/misc/echolocal/state.json` instead of restoring the pre-install snapshot (avoiding silent loss of alarms or timers created after installation). It leaves `/data/rootdot` in place (chroot, rollback backups, and pairing copies); remove it once the Dot is confirmed healthy.
