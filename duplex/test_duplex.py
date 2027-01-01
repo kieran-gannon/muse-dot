@@ -1,3 +1,4 @@
+import base64
 import asyncio
 import unittest
 from contextlib import asynccontextmanager
@@ -30,6 +31,51 @@ async def connected():
 
 
 class DuplexTests(unittest.IsolatedAsyncioTestCase):
+    async def test_default_blocks_playback_and_resumes(self):
+        # Exercise the pinned SDK's real realtime capture path without a network.
+        import time
+        reader = asyncio.StreamReader()
+        test = self
+
+        async def run(call, mic, out, realtime_input):
+            test.assertTrue(call.half_duplex and realtime_input)
+            call._output = out
+            call.ready.set()
+            sent = asyncio.Queue()
+
+            async def send(event):
+                sent.put_nowait(event["audio"])
+                return time.monotonic()
+
+            call._event = send
+            task = asyncio.create_task(call._input(mic, realtime_input))
+            try:
+                reader.feed_data(bytes([10])*1280)
+                await sent.get()
+                call._queue_pcm(bytes([21])*1920, None)
+                reader.feed_data(bytes([11])*1280)
+                while call.mic_stats.gated_samples < 960:
+                    await asyncio.sleep(0)
+                call._playback.clear()
+                call._audible_frames = 0
+                call._playing_until = time.monotonic() + 10
+                reader.feed_data(bytes([12])*1280)
+                while call.mic_stats.gated_samples < 1920:
+                    await asyncio.sleep(0)
+                call._playing_until = 0
+                reader.feed_data(bytes([13])*1280)
+                test.assertEqual(base64.b64decode(await sent.get()), bytes([13])*1920)
+                test.assertTrue(sent.empty())
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            return "remote_stop"
+
+        with patch.object(duplex, "FULL_DUPLEX", "/dev/null"), patch.object(
+                duplex.VoiceCall, "run", run), patch.object(duplex.dot_audio, "connected", connected):
+            await asyncio.wait_for(duplex.Duplex(Output()).run(reader), 2)
+
+    @patch.object(duplex, "FULL_DUPLEX", __file__)
     async def test_overlap_and_end(self):
         reader = asyncio.StreamReader()
         writer = Output()

@@ -11,11 +11,11 @@ Where root causes have not been proven, they are stated as unknown or under inve
 
 ---
 
-### 1. Background conversations can cause unwanted interruptions
+### 1. Background conversations can prompt unwanted replies
 - **Status:** Mitigated
-- **Symptoms:** TV, music, or nearby people speaking during a reply can interrupt playback or enter the active Muse call.
+- **Symptoms:** TV, music, or nearby people speaking can enter the call between replies. Experimental full-duplex also allows interruptions during playback.
 - **Current understanding:** `duplex/mic.go` pauses AEC adaptation on likely overlapping speech and `duplex/voice.go` uses a post-leveler RMS speech gate requiring stronger sustained onset during playback. Equal-volume or close background voices still pass the gate.
-- **Workarounds:** Lower ambient TV/music volume near the Dot, use the physical mute switch when not talking, or temporarily disable full-duplex mode ([configuration.md](configuration.md#toggling-full-duplex-mode)).
+- **Workarounds:** Lower ambient TV/music volume near the Dot, use the physical mute switch when not talking, or return to half-duplex ([configuration.md](configuration.md#conversation-mode)).
 
 ### 2. Speaker identification is not implemented
 - **Status:** Upstream limitation / Design limitation
@@ -37,7 +37,7 @@ Where root causes have not been proven, they are stated as unknown or under inve
 
 ### 5. Occasional unexpected voice call disconnections
 - **Status:** Unverified concern / Mixed (cloud, network, and timeout behavior)
-- **Symptoms:** An open full-duplex call occasionally ends before the user says goodbye (seen in logs as `duplex ended` or `duplex device disconnected`).
+- **Symptoms:** An open call occasionally ends before the user says goodbye (seen in logs as `duplex ended` or `duplex device disconnected`).
 - **Current understanding:** Calls can end due to Muse cloud disconnects, Wi-Fi hiccups, the SDK’s 6 s initial speech / 20 s idle / 30 min max timeouts, speaker queue overflow (> 0.5 s buffered), slow mic writes, mute/alarm preemption, or an external call taking over the Muse session.
 - **Workarounds:** Wake again with “Hey Muse” or the Action button. BusyBox `init` restarts `duplex.py` automatically if the process itself exits.
 
@@ -55,7 +55,7 @@ Where root causes have not been proven, they are stated as unknown or under inve
 
 ### 8. Echo cancellation limitations
 - **Status:** Mitigated / Hardware & DSP limitation
-- **Symptoms:** Low-level interruptions can be suppressed, especially early in playback (`far <= 32` warm-up frames), or residual echo at high volume can leak through.
+- **Symptoms:** In experimental full-duplex, low-level interruptions can be suppressed, especially early in playback (`far <= 32` warm-up frames), or residual echo at high volume can leak through.
 - **Current understanding:** `duplex/mic.go` holds off overlap detection during the first 32 far-end frames while the filter adapts to the room path. Changing speaker volume, moving the Dot, or reflective surfaces affect cancellation quality. Thresholds were tuned on one unit/room and have not been broadly validated across rooms.
 - **Workarounds:** Keep `microphone.cancel: true` and avoid placing the Dot directly inside a resonant enclosure or tightly against walls.
 

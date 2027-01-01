@@ -2,7 +2,7 @@
 
 Muse Dot provides three rollback levels depending on what you need to undo (plus a pre-install stock TECHO5 restore for fresh installs, in section 6). None of them overwrite your alarms, timers, Wi-Fi config, Tailscale config, or Muse pairing files.
 
-## 1. Temporarily Disable Full-Duplex (Fastest)
+## 1. Temporarily Disable Continuous Calls (Fastest)
 
 Keeps `echod-duplex` installed on flash, but routes all voice calls through the standard single-turn fallback on `127.0.0.1:8792`:
 
@@ -27,17 +27,17 @@ Muse Dot maintains **two separate recovery directories** on `/data` (never touch
 | Path | Mode | Contents | Purpose |
 | --- | --- | --- | --- |
 | `/data/rootdot/muse-rollback/` | `--standalone` *(default)* | Original on-flash `echod-standalone`, `hey-muse.before`, `inittab.before`, runtime files, `SHA256SUMS` | Roll back permanently to the stable standalone Hey Muse build. **Never overwritten during routine runtime upgrades.** |
-| `/data/rootdot/muse-runtime-rollback/` | `--runtime` | Previous working full-duplex runtime files (`run.before`, `rollback.sh.before`, `site-dot_audio.py.before`, `dot_runtime.py.before`, `voice.py.before`, `duplex-dot_audio.py.before`, `duplex.py.before`, `SHA256SUMS`) | Restore the previous working full-duplex runtime without downgrading `echod` to standalone (~30 KB total; single snapshot). |
+| `/data/rootdot/muse-runtime-rollback/` | `--runtime` | Previous working continuous-call runtime files (`run.before`, `rollback.sh.before`, `site-dot_audio.py.before`, `dot_runtime.py.before`, `voice.py.before`, `duplex-dot_audio.py.before`, `duplex.py.before`, `SHA256SUMS`) | Restore the previous working continuous-call runtime without downgrading `echod` to standalone (~30 KB total; single snapshot). |
 
 Before stopping any service or modifying any file, `rollback.sh` strictly verifies the backup directory owner (`0:0`) and permissions (no group/other access), `SHA256SUMS` syntax, absence of duplicate/unsafe/unexpected/unlisted entries, symlink refusal, file ownership (`0:0`), non-writable permissions (`& 0022 == 0`), required files for the selected mode, and SHA-256 digests of **every** listed file. `--dry-run` performs this full verification.
 
-## 2. Roll Back Full-Duplex Runtime Only (Keep `echod-duplex`)
+## 2. Roll Back Continuous Call Runtime Only (Keep `echod-duplex`)
 
 ```sh
 # Preview and verify complete runtime manifest (no changes)
 /data/rootdot/muse/rollback.sh --runtime --dry-run
 
-# Restore previous working full-duplex runtime
+# Restore previous working continuous-call runtime
 /data/rootdot/muse/rollback.sh --runtime
 ```
 

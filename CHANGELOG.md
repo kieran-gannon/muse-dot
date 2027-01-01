@@ -5,9 +5,15 @@ All notable changes to Muse Dot are documented here. Format follows [Keep a Chan
 ## [Unreleased]
 
 ### Added
-- Unified fresh-install workflow: `./install.sh` builds the pinned artifacts, provisions the Alpine chroot, installs standalone Muse Dot with verified backups, and hands off to `duplex/install.sh` for permanent full-duplex operation, with automatic stock-TECHO5 rollback on failure.
-- `standalone/rollback-stock.sh` restores the pre-install `echod`, `/etc/inittab`, and `state.json` saved in `/data/rootdot/backup/`.
-- CLI validation, dry-run, and stock-rollback manifest tests (`test_install.py`, `standalone/test_rollback_stock.py`), with CI syntax and ShellCheck coverage for the new scripts.
+- Unified fresh-install workflow: `./install.sh` builds the pinned artifacts, provisions the Alpine chroot, installs standalone Muse Dot with verified backups, and hands off to `duplex/install.sh` for permanent continuous-call operation (half-duplex by default; experimental full-duplex opt-in), with transaction-scoped cleanup and automatic stock-TECHO5 rollback on failure.
+- `standalone/rollback-stock.sh` restores the pre-install `echod`, `/etc/inittab`, and `state.json` saved in `/data/rootdot/backup/`, with guaranteed `/run/techo5/hold` cleanup traps and recovery instructions.
+- Physical second-device acceptance checklist (`docs/fresh-device-testing.md`).
+- End-to-end simulated installer and stock-rollback test coverage (`test_install.py`, `standalone/test_rollback_stock.py`), with CI syntax and ShellCheck coverage for the new scripts.
+
+## [0.2.0] - 2026-12-31
+
+- Default to half-duplex for continuous calls. The SDK discards mic frames during audible playback and a short echo tail. Full-duplex remains available through [conversation settings](docs/configuration.md#conversation-mode).
+- Compare possible interruptions against recent speaker audio to reduce echo leakage.
 
 ## [0.1.1] - 2026-12-31
 

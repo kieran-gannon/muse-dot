@@ -6,7 +6,7 @@
 | --- | --- |
 | `native/` | Pinned TECHO5 patch (`techo5.patch`), overlay Go files (HTTP adapter, durable config, timers/alarms), `LICENSE`, and `NOTICE` |
 | `wake/` | Official `hey-muse` ARMv7 build script (`build-arm.sh`), Go backend (`muse.go`), C pipe runner (`runner.c`), and pinned daemon builder (`build-daemon.py`) |
-| `duplex/` | Full-duplex Python bridge (`duplex.py`), Go mic/voice overlays (`mic.go`, `voice.go`), reproducible installer (`install.sh`), and unit tests |
+| `duplex/` | Continuous-call Python bridge (`duplex.py`), Go mic/voice overlays (`mic.go`, `voice.go`), reproducible installer (`install.sh`), and unit tests |
 | `standalone/` | BusyBox supervisor (`run`), rollback scripts (`rollback.sh`, `rollback-stock.sh`), `dot_runtime.py`, `dot_audio.py`, `configure.py`, `provision.sh`, tests, and archived 5-turn prototype (`LIVE.md`, `live.*`) |
 | `controls/` | Five allowlisted Muse gadget command definitions (`commands/*.json`), `dot.py`, schema generator (`define.py`), tests, and archived Tailscale gateway (`gateway.go`, `install.sh`) |
 | `install.sh`, `test_install.py` | Unified fresh zero-to-full-duplex installer and its CLI/dry-run tests |
@@ -54,7 +54,7 @@ bash -n install.sh duplex/install.sh wake/build-arm.sh
 
 - Standard Hey Muse (no duplex): `python3 wake/build-daemon.py` → `local/ww/echod`
 - Five-turn half-duplex trial (archived): `MUSE_LIVE=1 python3 wake/build-daemon.py` → `local/ww/echod-live`
-- Full-duplex (production): `MUSE_DUPLEX=1 python3 wake/build-daemon.py` → `local/ww/echod-duplex`
+- Continuous-call (production): `MUSE_DUPLEX=1 python3 wake/build-daemon.py` → `local/ww/echod-duplex`
 
 ## Permanent vs. Temporary Testing Workflows
 
@@ -63,8 +63,8 @@ bash -n install.sh duplex/install.sh wake/build-arm.sh
   - Keep a recovery shell open and verify no alarm/timer is ringing or imminent.
   - Temporary bind mounts (`mount -o bind /run/test/echod /usr/local/bin/echod`) live in tmpfs and disappear on reboot. **Never stack multiple bind mounts**—unmount the previous layer before mounting a new one, and clean up `/run/test` copies so `/run` tmpfs stays healthy.
   - Always check the *underlying* on-flash binary before saving rollback backups.
-  - The archived 5-turn live trial lives in [standalone/LIVE.md](../standalone/LIVE.md) and is disabled in standard and full-duplex builds.
+  - The archived 5-turn live trial lives in [standalone/LIVE.md](../standalone/LIVE.md) and is disabled in standard and continuous-call builds.
 
 ## Legacy Files
 
-`install-voice.sh`, `controls/install.sh`, `controls/gateway.go`, and everything under `legacy/` belong to earlier mini-PC architectures and are kept only for reference. They are not used in standalone or full-duplex deployments.
+`install-voice.sh`, `controls/install.sh`, `controls/gateway.go`, and everything under `legacy/` belong to earlier mini-PC architectures and are kept only for reference. They are not used in standalone or continuous-call deployments.

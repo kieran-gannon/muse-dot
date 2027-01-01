@@ -14,7 +14,7 @@ All runtime configuration lives on the Echo Dot. Never commit `state.json`, keys
 | `/data/rootdot/muse/run` | Foreground supervisor for `link`, `voice`, `duplex`, and `check` |
 | `/data/rootdot/muse/rollback.sh` | Safe rollback script |
 | `/data/rootdot/muse/enabled` | Persistent master enable flag for `link`, `voice`, and `duplex` |
-| `/data/rootdot/muse/duplex.enabled` | Persistent enable flag for full-duplex mode |
+| `/data/rootdot/muse/duplex.enabled` | Persistent enable flag for continuous-call mode |
 | `/data/rootdot/muse-rollback/` | Verified backups of baseline `echod-standalone` and runtime files (`0700`) |
 | `/data/rootdot/muse/root/etc/voice.key` | Shared bearer key matching `state.json` `brain.key` (`0600`, `23170:23170`) |
 | `/data/rootdot/muse/root/etc/muse-dot-controls.conf` | Loopback address (`127.0.0.1`) + `device.token` (`0600`, `23170:23170`) |
@@ -35,7 +35,7 @@ Each entry runs strictly in the foreground (`exec`), without `setsid`, matching 
 
 ## TECHO5 `state.json` Settings
 
-Relevant non-secret settings written by [standalone/configure.py](../standalone/configure.py) and required by full-duplex mode:
+Relevant non-secret settings written by [standalone/configure.py](../standalone/configure.py) and required by continuous-call mode:
 
 ```json
 {
@@ -77,7 +77,7 @@ Relevant non-secret settings written by [standalone/configure.py](../standalone/
 ```
 
 - Always hold and stop `echod` (`touch /run/techo5/hold; killall -TERM echod`) before editing `state.json`, otherwise TECHO5 may overwrite your edits.
-- **`microphone.cancel` must be `true`:** Full-duplex mode refuses to activate when echo cancellation is disabled and falls back to `127.0.0.1:8792`.
+- **`microphone.cancel` must be `true`:** Continuous-call mode refuses to activate when echo cancellation is disabled and falls back to `127.0.0.1:8792`.
 - **Wake sensitivity:** The official `hey-muse` binary uses the SDK’s internal threshold and smoothing; TECHO5’s `threshold` slider does not tune `hey-muse` binary detections.
 - **Speaker volume:** Setting volume above step 16 engages the isolated Muse playback top curve (up to +8 dB into the vendor limiter at step 30). Alarm ring volume is configured separately in TECHO5.
 
@@ -107,7 +107,23 @@ The five local control commands default to `America/New_York` for backwards comp
 | `dot.cancel` | Cancel one pending or paused schedule by `id` and `revision` (use Action button to silence ringing) |
 | `dot.volume` | Absolute speaker volume (`0–100`), rounded to a hardware step |
 
-## Toggling Full-Duplex Mode
+## Conversation Mode
+
+Half-duplex is the default. Say “Hey Muse” once, then wait about half a second after each reply before speaking. The ring stays lit throughout the call. Say “goodbye” during a listening gap or press Action to end it.
+
+To experiment with spoken interruptions, run the first command as root on the Dot. To return to half-duplex, run the second. Each change takes effect on the next call and survives reboot.
+
+```sh
+# Opt in to experimental full-duplex
+touch /data/rootdot/muse/root/etc/muse-full-duplex.enabled
+
+# Return to half-duplex
+rm -f /data/rootdot/muse/root/etc/muse-full-duplex.enabled
+```
+
+Both modes use the same `echod-duplex` binary and `duplex.enabled` service flag. Full-duplex allows nearby speech and speaker echo to interrupt replies.
+
+## Toggling Continuous Calls
 
 - **Temporarily disable** (keep `echod-duplex` installed; fall back to `127.0.0.1:8792`):
   ```sh

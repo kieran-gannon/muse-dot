@@ -19,6 +19,7 @@ import voice
 
 PATH = "/run/musegadget/duplex.sock"
 LOCK_PATH = "/run/musegadget/duplex.lock"
+FULL_DUPLEX = "/etc/muse-full-duplex.enabled"
 HEADER = struct.Struct("!I")
 FLUSH = 0xffffffff
 
@@ -69,12 +70,20 @@ class Duplex:
 
     async def talk(self):
         async with dot_audio.connected() as (session, node):
-            call = VoiceCall(session, device_id=node, half_duplex=False,
+            # Decide once per call. Realtime input lets the SDK discard mic
+            # frames during playback and its echo tail without replaying them.
+            half = not os.path.isfile(FULL_DUPLEX)
+            call = VoiceCall(session, device_id=node, half_duplex=half,
+                             collect_mic_stats=half,
                              idle_timeout=20, overall_timeout=1800, speech_timeout=6,
                              mic_threshold=320, on_event=self.event)
             self.call = call
-            print("duplex opened", flush=True)
-            reason = await call.run(self.microphone(), self, realtime_input=True)
+            print("duplex opened", "half" if half else "full", flush=True)
+            try:
+                reason = await call.run(self.microphone(), self, realtime_input=True)
+            finally:
+                if half:
+                    print("half-duplex gated_ms", call.mic_stats.gated_samples // 24, flush=True)
             print("duplex ended", reason, self.replies, flush=True)
             self.writer.write(HEADER.pack(0))
             await self.writer.drain()
