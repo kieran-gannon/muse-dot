@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Fresh, zero-to-full-duplex Muse Dot installer for a rooted Echo Dot 2 (Biscuit)
-# running TECHO5 with no existing Muse Dot installation.
+# Fresh, zero-to-continuous-calls Muse Dot installer for a rooted Echo Dot 2
+# (Biscuit) running TECHO5 with no existing Muse Dot installation.
 #
 # Automates docs/installation.md phases 2-6 and then runs ./duplex/install.sh
-# for permanent full-duplex operation. Pairing stays manual (docs/pairing.md).
+# for permanent continuous-call operation (half-duplex by default; experimental
+# full-duplex opt-in). Rooting, TECHO5 flashing, and BLE pairing stay manual.
 #
 # Usage:
 #   ./install.sh root@dot.local --pair-dir ./muse-pair [options]
@@ -17,14 +18,16 @@
 #   --sdk DIR            Existing meta/muse-gadget-sdk checkout (default: local/sdk)
 #   --ssh-opts "OPTS"    Extra ssh options as one string (legacy)
 #   --ssh-opt OPT        Extra ssh option; repeatable for paths with spaces
+#   --force-schedules    Bypass imminent-alarm/timer check on stock TECHO5
 #   --dry-run            Run local and remote preflight only; change nothing
 #   --rebuild            Rebuild hey-muse, echod, and echod-duplex before installing
 #   -h, --help           Show this help
 #
 # Refuses any Dot that already has /data/rootdot (use ./duplex/install.sh for
-# upgrades). If a step fails after cutover begins, it restores stock TECHO5 and
-# archives the partial install; if only the final full-duplex step fails, the
-# Dot is left on verified standalone Muse Dot with its own auto-rollback.
+# upgrades). Uses an exclusive transaction marker so cleanup only ever deletes
+# files created by this run. If a step fails after cutover begins, it restores
+# stock TECHO5 and archives the partial install; if only the final continuous-call
+# step fails, the Dot is left on verified standalone Muse Dot.
 set -euo pipefail
 umask 077
 
@@ -40,6 +43,7 @@ CA_BUNDLE=""
 TIMEZONE="$DEFAULT_TIMEZONE"
 ZIG="${ZIG:-zig}"
 SDK_DIR="$REPO_ROOT/local/sdk"
+FORCE_SCHEDULES=0
 DRY_RUN=0
 REBUILD=0
 
@@ -48,6 +52,7 @@ ART_ECHOD="$REPO_ROOT/local/ww/echod"
 ART_ECHOD_DUPLEX="$REPO_ROOT/local/ww/echod-duplex"
 
 T=""
+TX_ID=""
 DOT_ROOT_CREATED=0
 CUTOVER_REACHED=0
 ARM_ROLLBACK=0
@@ -73,10 +78,11 @@ while [ $# -gt 0 ]; do
     --sdk) need_value "$1" "${2:-}"; SDK_DIR="$2"; shift ;;
     --ssh-opts) need_value "$1" "${2:-}"; SSH_OPTS="$2"; shift ;;
     --ssh-opt) need_value "$1" "${2:-}"; SSH_OPT_ARGS+=("$2"); shift ;;
+    --force-schedules) FORCE_SCHEDULES=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --rebuild) REBUILD=1 ;;
     -h|--help)
-      sed -n '2,26p' "$0"
+      sed -n '2,30p' "$0"
       exit 0
       ;;
     --)
@@ -104,7 +110,7 @@ case "$DOT" in
   -*) echo "ERROR: target host must not start with '-'" >&2; exit 2 ;;
 esac
 
-# --- Local validation ------------------------------------------------------
+# --- [1/7] Local validation & preflight ------------------------------------
 
 if ! command -v python3 >/dev/null 2>&1; then
   die "python3 is required on the build machine"
@@ -135,6 +141,22 @@ for f in identity.json pairing.json sdk_token; do
     exit 2
   fi
 done
+# Validate pairing JSON structure without printing credential contents.
+python3 - "$PAIR_DIR" <<'PY' || exit 2
+import json, sys
+from pathlib import Path
+d = Path(sys.argv[1])
+for name in ("identity.json", "pairing.json"):
+    try:
+        obj = json.loads((d / name).read_text(encoding="utf-8"))
+    except Exception:
+        raise SystemExit(f"ERROR: {name} is not valid JSON")
+    if not isinstance(obj, dict) or not obj:
+        raise SystemExit(f"ERROR: {name} must be a non-empty JSON object")
+tok = (d / "sdk_token").read_text(encoding="utf-8").strip()
+if not tok or any(ch.isspace() or ord(ch) < 32 for ch in tok):
+    raise SystemExit("ERROR: sdk_token must be a non-empty single-line token")
+PY
 
 CA_SRC=""
 if [ -n "$CA_BUNDLE" ]; then
@@ -194,9 +216,7 @@ if [ "${#SSH_OPT_ARGS[@]}" -gt 0 ]; then
 fi
 SSH_CMD+=(-- "$DOT")
 
-# --- Local preflight -------------------------------------------------------
-
-echo "=== Local preflight ==="
+echo "=== [1/7] Local preflight ==="
 for cmd in ssh tar sha256sum git; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     die "required command not found: $cmd"
@@ -220,7 +240,7 @@ ZIG_BIN=""
 if [ "$NEED_HEY" -eq 1 ]; then
   ZIG_BIN="$(command -v "$ZIG" 2>/dev/null || true)"
   if [ -z "$ZIG_BIN" ]; then
-    die "Zig 0.13.0 not found (use --zig PATH)"
+    die "Zig 0.13.0 not found (install Zig 0.13.0 or pass --zig PATH)"
   fi
   ZVER="$("$ZIG_BIN" version 2>/dev/null || true)"
   if [ "$ZVER" != "0.13.0" ]; then
@@ -260,6 +280,7 @@ if [ "$NEED_ECHOD" -eq 1 ]; then ECHOD_STATUS="will build"; else ECHOD_STATUS="p
 if [ "$NEED_DUPLEX" -eq 1 ]; then DUPLEX_STATUS="will build"; else DUPLEX_STATUS="present"; fi
 echo "  target:       $DOT"
 echo "  timezone:     $TIMEZONE"
+echo "  mode:         half-duplex default (experimental full-duplex opt-in)"
 echo "  pair dir:     $PAIR_DIR"
 echo "  CA bundle:    $CA_SRC ($CA_CERTS certificates)"
 echo "  SDK:          $SDK_STATUS"
@@ -267,9 +288,9 @@ echo "  hey-muse:     $HEY_STATUS"
 echo "  echod:        $ECHOD_STATUS"
 echo "  echod-duplex: $DUPLEX_STATUS"
 
-# --- Remote preflight ------------------------------------------------------
+# --- [2/7] Remote preflight ------------------------------------------------
 
-echo "=== Remote preflight ==="
+echo "=== [2/7] Remote preflight ==="
 "${SSH_CMD[@]}" 'sh -s' <<'PREFLIGHT'
 set -eu
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -281,7 +302,7 @@ fail() {
 }
 
 [ "$(uname -m)" = "armv7l" ] || fail "expected armv7l, got $(uname -m)"
-[ -x /usr/local/bin/echod ] || fail "/usr/local/bin/echod missing; install TECHO5 Dot first"
+[ -x /usr/local/bin/echod ] || fail "/usr/local/bin/echod missing; install TECHO5 Dot first (docs/fresh-device-testing.md)"
 [ -f /etc/inittab ] || fail "/etc/inittab missing"
 grep -q 'techo5-run' /etc/inittab || fail "TECHO5 techo5-run entry missing from /etc/inittab"
 command -v apk >/dev/null 2>&1 || fail "apk not found; TECHO5 Dot expected"
@@ -289,10 +310,10 @@ if [ ! -e /run/techo5/ntp-set ]; then
   fail "clock not synced yet (missing /run/techo5/ntp-set); wait for NTP and retry"
 fi
 if [ -e /run/techo5/hold ]; then
-  fail "/run/techo5/hold is present; clear it and retry"
+  fail "/run/techo5/hold is present; confirm no maintenance is active, clear it, and retry"
 fi
-if [ -e /data/rootdot ]; then
-  fail "/data/rootdot already exists; this installer is fresh-install only (use ./duplex/install.sh for upgrades, or remove the old directory)"
+if [ -e /data/rootdot ] || [ -L /data/rootdot ]; then
+  fail "/data/rootdot already exists; this installer is fresh-install only (use ./duplex/install.sh for upgrades, or inspect/remove the old directory)"
 fi
 if [ -e /usr/local/bin/hey-muse ]; then
   fail "/usr/local/bin/hey-muse already exists; existing installation detected"
@@ -320,14 +341,71 @@ fi
 echo "preflight OK: armv7l, free /data=$(df -k /data | awk 'NR==2 { print $4 }') KB"
 PREFLIGHT
 
+# Check stock TECHO5 state.json for imminent alarms/timers (best-effort; stock
+# TECHO5 does not expose a live ringing API before Muse Dot is installed).
+if [ "$FORCE_SCHEDULES" -eq 0 ]; then
+  _pre_state="$(mktemp)"
+  "${SSH_CMD[@]}" 'cat /data/misc/echolocal/state.json' >"$_pre_state"
+  python3 - "$_pre_state" <<'PY' || { rm -f "$_pre_state"; exit 1; }
+import json, sys, time
+from datetime import datetime, timezone
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        s = json.load(fh)
+except Exception:
+    raise SystemExit("ERROR: stock /data/misc/echolocal/state.json is not valid JSON")
+now = time.time()
+
+def check_list(items, kind):
+    if not isinstance(items, list):
+        return
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        if item.get("enabled") is False:
+            continue
+        if item.get("ringing") or item.get("state") in ("ringing", "snoozed"):
+            raise SystemExit(f"ERROR: active {kind} is ringing or snoozed; stop it or pass --force-schedules")
+        for key in ("due_at", "next_fire", "fire_at", "ends_at"):
+            val = item.get(key)
+            if isinstance(val, str):
+                try:
+                    dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    delta = dt.timestamp() - now
+                    if -60 <= delta <= 120:
+                        raise SystemExit(f"ERROR: {kind} is due within 2 minutes; wait or pass --force-schedules")
+                except ValueError:
+                    pass
+        rem = item.get("remaining_seconds")
+        if isinstance(rem, (int, float)) and 0 <= rem <= 120 and item.get("state") in ("running", "scheduled"):
+            raise SystemExit(f"ERROR: {kind} is due within 2 minutes; wait or pass --force-schedules")
+
+alarms = s.get("alarms")
+if isinstance(alarms, dict):
+    check_list(alarms.get("items") or alarms.get("list") or [], "alarm")
+else:
+    check_list(alarms or [], "alarm")
+timers = s.get("timers")
+if isinstance(timers, dict):
+    check_list(timers.get("items") or timers.get("list") or [], "timer")
+else:
+    check_list(timers or [], "timer")
+print("stock schedule check OK (no imminent alarms/timers found)")
+PY
+  rm -f "$_pre_state"
+fi
+
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "DRY RUN complete. No changes were made to $DOT or the local tree."
   exit 0
 fi
 
-# --- Build pinned artifacts ------------------------------------------------
+# --- [3/7] Build pinned artifacts ------------------------------------------
 
-echo "=== Building artifacts ==="
+echo "=== [3/7] Building pinned artifacts ==="
 if [ "$REBUILD" -eq 1 ]; then
   rm -f "$ART_HEY" "$ART_ECHOD" "$ART_ECHOD_DUPLEX"
 fi
@@ -360,7 +438,7 @@ if [ ! -s "$ART_ECHOD" ]; then
 fi
 
 if [ "$NEED_DUPLEX" -eq 1 ]; then
-  echo "Building full-duplex echod..."
+  echo "Building continuous-call echod..."
   ( cd "$REPO_ROOT" && MUSE_DUPLEX=1 python3 wake/build-daemon.py )
 fi
 if [ ! -s "$ART_ECHOD_DUPLEX" ]; then
@@ -374,6 +452,7 @@ echo "  echod:        $ECHOD_SHA"
 echo "  hey-muse:     $HEY_SHA"
 echo "  echod-duplex: $DUPLEX_SHA"
 
+TX_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$-$(python3 -c 'import secrets; print(secrets.token_hex(4))')"
 T="$(mktemp -d)"
 cleanup() {
   rc=$?
@@ -384,17 +463,40 @@ cleanup() {
       echo "ERROR: install failed after cutover began; restoring stock TECHO5 on $DOT..." >&2
       if "${SSH_CMD[@]}" 'sh /data/rootdot/backup/rollback-stock.sh'; then
         if "${SSH_CMD[@]}" 'ts=$(date +%Y%m%d%H%M%S); mv /data/rootdot "/data/rootdot.aborted.$ts" && echo "archived /data/rootdot as /data/rootdot.aborted.$ts"'; then
-          echo "Restored stock TECHO5 on $DOT; partial install archived under /data/rootdot.aborted.* (safe to delete)." >&2
+          echo "Restored stock TECHO5 on $DOT; partial install archived under /data/rootdot.aborted.* (safe to inspect/delete)." >&2
         else
-          echo "WARNING: restored stock TECHO5 but could not archive /data/rootdot; remove it before retrying." >&2
+          echo "WARNING: restored stock TECHO5 but could not archive /data/rootdot; remove or move it before retrying." >&2
         fi
       else
         echo "ERROR: automatic stock rollback failed. Recover over SSH with:" >&2
-        echo "  ssh $DOT sh /data/rootdot/backup/rollback-stock.sh" >&2
+        echo "  ssh $DOT 'sh /data/rootdot/backup/rollback-stock.sh'" >&2
+        echo "  If echod is still held stopped after verifying /usr/local/bin/echod:" >&2
+        echo "  ssh $DOT 'rm -f /run/techo5/hold && kill -HUP 1'" >&2
       fi
     elif [ "$DOT_ROOT_CREATED" -eq 1 ] && [ "$CUTOVER_REACHED" -eq 0 ]; then
-      echo "ERROR: install failed before cutover; removing partial /data/rootdot from $DOT" >&2
-      "${SSH_CMD[@]}" 'rm -rf /data/rootdot' >/dev/null 2>&1 || echo "WARNING: could not clean up /data/rootdot on $DOT" >&2
+      echo "ERROR: install failed before cutover; cleaning up transaction-owned /data/rootdot ($TX_ID)..." >&2
+      if ! "${SSH_CMD[@]}" "TX_ID='$TX_ID' sh -s" <<'TXCLEAN'
+set -eu
+MARKER=/data/rootdot/.muse-install-tx
+if [ -L /data/rootdot ] || [ ! -d /data/rootdot ]; then
+  echo "WARNING: /data/rootdot is missing or a symlink; refusing cleanup" >&2
+  exit 1
+fi
+if [ -L "$MARKER" ] || [ ! -f "$MARKER" ]; then
+  echo "WARNING: missing transaction marker; refusing to remove /data/rootdot" >&2
+  exit 1
+fi
+ACTUAL=$(cat "$MARKER")
+if [ "$ACTUAL" != "$TX_ID" ]; then
+  echo "WARNING: transaction marker mismatch; refusing to remove /data/rootdot" >&2
+  exit 1
+fi
+rm -rf /data/rootdot
+echo "removed transaction-owned /data/rootdot"
+TXCLEAN
+      then
+        echo "WARNING: could not safely clean up /data/rootdot on $DOT; inspect it before retrying." >&2
+      fi
     fi
   fi
   if [ -n "$T" ] && [ -d "$T" ]; then
@@ -404,9 +506,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# --- Stage payload and pairing files locally -------------------------------
+# --- [4/7] Stage & upload payload and pairing files ------------------------
 
-echo "=== Staging payload ==="
+echo "=== [4/7] Staging and uploading payload ==="
 mkdir -p "$T/payload" "$T/commands" "$T/pair"
 python3 "$REPO_ROOT/controls/define.py" --timezone "$TIMEZONE" --output "$T/commands"
 cp "$ART_ECHOD" "$T/payload/echod"
@@ -441,20 +543,29 @@ cp "$CA_SRC" "$T/pair/muse-ca.pem"
   sha256sum identity.json pairing.json sdk_token muse-ca.pem >SHA256SUMS
 )
 
-# --- Upload staged files to the Dot ----------------------------------------
-
-echo "=== Uploading payload to Dot ==="
-"${SSH_CMD[@]}" 'umask 077; mkdir -p /data/rootdot/muse /data/rootdot/stage /data/rootdot/backup'
+# Exclusively claim /data/rootdot so concurrent or pre-existing installs fail safely.
+"${SSH_CMD[@]}" "TX_ID='$TX_ID' sh -s" <<'CLAIM'
+set -eu
+umask 077
+if [ -e /data/rootdot ] || [ -L /data/rootdot ]; then
+  echo "ERROR: /data/rootdot already exists; refusing to overwrite" >&2
+  exit 1
+fi
+mkdir -m 700 /data/rootdot
+printf '%s\n' "$TX_ID" >/data/rootdot/.muse-install-tx
+chown 0:0 /data/rootdot /data/rootdot/.muse-install-tx
+chmod 600 /data/rootdot/.muse-install-tx
+mkdir -m 700 /data/rootdot/muse /data/rootdot/stage /data/rootdot/backup /data/rootdot/pair-import
+chown 0:0 /data/rootdot/muse /data/rootdot/stage /data/rootdot/backup /data/rootdot/pair-import
+CLAIM
 DOT_ROOT_CREATED=1
-tar -C "$T/payload" -cf - . | "${SSH_CMD[@]}" 'cd /data/rootdot/stage && tar xf - && sha256sum -c SHA256SUMS >/dev/null && echo "payload checksums OK"'
 
-echo "=== Uploading pairing files to Dot ==="
-"${SSH_CMD[@]}" 'umask 077; mkdir -m 700 /data/rootdot/pair-import'
-tar -C "$T/pair" -cf - identity.json pairing.json sdk_token muse-ca.pem SHA256SUMS | "${SSH_CMD[@]}" 'cd /data/rootdot/pair-import && tar xf - && chmod 600 identity.json pairing.json sdk_token muse-ca.pem SHA256SUMS && sha256sum -c SHA256SUMS >/dev/null && echo "pairing checksums OK"'
+tar -C "$T/payload" -cf - . | "${SSH_CMD[@]}" 'cd /data/rootdot/stage && tar xf - && chown -R 0:0 . && sha256sum -c SHA256SUMS >/dev/null && echo "payload checksums OK"'
+tar -C "$T/pair" -cf - identity.json pairing.json sdk_token muse-ca.pem SHA256SUMS | "${SSH_CMD[@]}" 'cd /data/rootdot/pair-import && tar xf - && chown -R 0:0 . && chmod 600 identity.json pairing.json sdk_token muse-ca.pem SHA256SUMS && sha256sum -c SHA256SUMS >/dev/null && echo "pairing checksums OK"'
 
-# --- Create the isolated Alpine ARMv7 chroot --------------------------------
+# --- [5/7] Create isolated Alpine ARMv7 chroot -----------------------------
 
-echo "=== Creating Alpine v3.24 chroot on Dot (network package download) ==="
+echo "=== [5/7] Preparing Alpine v3.24 chroot on Dot (downloading packages) ==="
 "${SSH_CMD[@]}" 'sh -se' <<'DOTSH'
 set -eu
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -493,14 +604,17 @@ chmod 644 "$p/voice.py" "$p/dot_audio.py" "$p/dot_runtime.py"
 chmod 755 root root/usr root/usr/local root/usr/local/lib root/etc root/var root/var/lib root/run root/dev
 cp "$s/run" run
 cp "$s/rollback.sh" rollback.sh
+chown 0:0 run rollback.sh
 chmod 700 run rollback.sh
 sync
 echo "chroot prepared (Alpine v3.24)"
 DOTSH
 
-# --- Back up stock TECHO5 files (no service disruption yet) ----------------
+# --- [6/7] Cutover: stop echod, take FINAL backup, install & supervise -----
 
-echo "=== Backing up stock TECHO5 files on Dot ==="
+echo "=== [6/7] Stopping echod, saving final stock backup, and cutting over ==="
+# Stage rollback-stock.sh and take an initial verified backup BEFORE holding/stopping echod.
+# Checking /run/techo5/hold and echod here prevents rollback from touching an external hold.
 "${SSH_CMD[@]}" 'sh -se' <<'DOTSH'
 set -eu
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -508,6 +622,14 @@ export PATH
 
 BACKUP=/data/rootdot/backup
 STAGE=/data/rootdot/stage
+if [ -e /run/techo5/hold ]; then
+  echo "ERROR: /run/techo5/hold already present" >&2
+  exit 1
+fi
+if ! pidof echod >/dev/null 2>&1; then
+  echo "ERROR: echod is not running; cannot cut over" >&2
+  exit 1
+fi
 for f in /usr/local/bin/echod /etc/inittab /data/misc/echolocal/state.json; do
   if [ -L "$f" ] || [ ! -f "$f" ] || [ ! -s "$f" ]; then
     echo "ERROR: missing, empty, or symlinked $f" >&2
@@ -529,26 +651,20 @@ chown 0:0 SHA256SUMS
 chmod 600 SHA256SUMS
 sync
 sha256sum -c SHA256SUMS >/dev/null
-echo "BACKUP_OK: echod $(sha256sum echod | awk '{ print $1 }')"
 DOTSH
 
-# --- Cutover: stop echod, install standalone Muse Dot, verify ---------------
-
+# Stop echod under hold, then capture the FINAL consistent state.json snapshot.
 CUTOVER_REACHED=1
 ARM_ROLLBACK=1
 
-echo "=== Cutting over to standalone Muse Dot ==="
 "${SSH_CMD[@]}" 'sh -se' <<'DOTSH'
 set -eu
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
+BACKUP=/data/rootdot/backup
 if [ -e /run/techo5/hold ]; then
-  echo "ERROR: /run/techo5/hold already present" >&2
-  exit 1
-fi
-if ! pidof echod >/dev/null 2>&1; then
-  echo "ERROR: echod is not running; cannot cut over" >&2
+  echo "ERROR: /run/techo5/hold appeared before cutover" >&2
   exit 1
 fi
 touch /run/techo5/hold
@@ -565,16 +681,47 @@ if pidof echod >/dev/null 2>&1; then
 fi
 if pidof echod >/dev/null 2>&1; then
   echo "ERROR: echod did not stop" >&2
+  rm -f /run/techo5/hold
   exit 1
 fi
-echo "echod stopped"
+
+# Capture final consistent state.json AFTER echod has fully stopped.
+cd "$BACKUP"
+cp -p /data/misc/echolocal/state.json state.json.new
+chown 0:0 state.json.new
+chmod 600 state.json.new
+sync
+mv state.json.new state.json
+sha256sum echod inittab state.json >SHA256SUMS.new
+chown 0:0 SHA256SUMS.new
+chmod 600 SHA256SUMS.new
+sync
+mv SHA256SUMS.new SHA256SUMS
+sync
+sha256sum -c SHA256SUMS >/dev/null
+echo "FINAL_BACKUP_OK: echod $(sha256sum echod | awk '{ print $1 }')"
 DOTSH
 
-echo "=== Generating device configuration ==="
-"${SSH_CMD[@]}" 'cat /data/rootdot/backup/state.json' | python3 "$REPO_ROOT/standalone/configure.py" "$T/config"
-tar -C "$T/config" -cf - . | "${SSH_CMD[@]}" 'umask 077; mkdir -m 700 /data/rootdot/config && cd /data/rootdot/config && tar xf - && chmod 600 * && echo "config staged"'
+echo "Generating device configuration from final post-stop state.json..."
+"${SSH_CMD[@]}" 'cat /data/rootdot/backup/state.json' >"$T/stock-state.json"
+python3 "$REPO_ROOT/standalone/configure.py" "$T/config" <"$T/stock-state.json"
+# Verify unrelated keys, alarms, and timers were preserved identically.
+python3 - "$T/stock-state.json" "$T/config/state.json" <<'PY'
+import json, sys
+before = json.load(open(sys.argv[1]))
+after = json.load(open(sys.argv[2]))
+for key in ("alarms", "timers"):
+    if before.get(key) != after.get(key):
+        raise SystemExit(f"ERROR: configure.py altered {key}")
+for key in before:
+    if key not in ("brain", "wake") and before[key] != after.get(key):
+        raise SystemExit(f"ERROR: configure.py altered unrelated key {key}")
+print("state.json preservation OK")
+PY
+rm -f "$T/stock-state.json"
 
-echo "=== Installing standalone Muse Dot and verifying ==="
+tar -C "$T/config" -cf - . | "${SSH_CMD[@]}" 'umask 077; mkdir -m 700 /data/rootdot/config && cd /data/rootdot/config && tar xf - && chown -R 0:0 . && chmod 600 device.json device.token voice.key state.json && echo "config staged"'
+
 "${SSH_CMD[@]}" "ECHOD_SHA='$ECHOD_SHA' HEY_SHA='$HEY_SHA' MUSE_DOT_TIMEZONE='$TIMEZONE' sh -se" <<'DOTSH'
 set -eu
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -592,13 +739,15 @@ if pidof echod >/dev/null 2>&1; then
   exit 1
 fi
 for f in config/device.json config/device.token config/voice.key config/state.json; do
-  if [ ! -s "$f" ]; then
-    echo "ERROR: missing staged configuration file: $f" >&2
+  if [ ! -s "$f" ] || [ -L "$f" ]; then
+    echo "ERROR: missing or invalid staged configuration file: $f" >&2
     exit 1
   fi
 done
 
+# Normalize ownership and permissions explicitly (never trust tar UID/GID).
 mv config/device.json config/device.token ./
+chown 0:0 device.json device.token
 chmod 600 device.json device.token
 mv config/voice.key "$CHROOT/etc/"
 chown 23170:23170 "$CHROOT/etc/voice.key"
@@ -624,9 +773,9 @@ for f in hey-muse echod; do
   sync
   mv "/usr/local/bin/$f.new" "/usr/local/bin/$f"
 done
-chmod 600 config/state.json
 mv config/state.json /data/misc/echolocal/state.json
 chown 0:0 /data/misc/echolocal/state.json
+chmod 600 /data/misc/echolocal/state.json
 sync
 
 rm /run/techo5/hold
@@ -661,7 +810,7 @@ fi
 n=0
 chk=0
 while [ "$n" -lt 6 ]; do
-  if "$MUSE/run check"; then
+  if "$MUSE/run" check; then
     chk=1
     break
   fi
@@ -675,7 +824,7 @@ fi
 echo "STANDALONE_OK echod_sha=$ECHOD_SHA"
 DOTSH
 
-echo "=== Enabling standalone supervision (link, voice) ==="
+echo "Enabling standalone supervision (link, voice)..."
 "${SSH_CMD[@]}" 'sh -se' <<'DOTSH'
 set -eu
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -726,7 +875,7 @@ fi
 echo "SUPERVISION_OK link=$lp voice=$vp"
 DOTSH
 
-# --- Hand off to the permanent full-duplex installer ------------------------
+# --- Hand off to the permanent continuous-call installer -------------------
 
 ARM_ROLLBACK=0
 DUPLEX_ARGS=()
@@ -740,16 +889,83 @@ if [ "${#SSH_OPT_ARGS[@]}" -gt 0 ]; then
 fi
 DUPLEX_ARGS+=(--expect-base-echod "$ECHOD_SHA" -- "$DOT")
 
-echo "=== Installing permanent full-duplex ==="
+echo "=== [7/7] Installing permanent continuous-call mode & verifying ==="
 # Clear inherited DOT/SSH_OPTS so duplex/install.sh takes our explicit arguments.
 if ! env -u DOT -u SSH_OPTS -u ECHOD_BIN -u HEY_MUSE_BIN -u EXPECT_BASE_ECHOD \
     "$REPO_ROOT/duplex/install.sh" "${DUPLEX_ARGS[@]}"; then
-  echo "ERROR: the full-duplex step failed (see above). The Dot is left on standalone Muse Dot; fix the cause and retry:" >&2
+  echo "ERROR: the continuous-call step failed (see above). The Dot is left on standalone Muse Dot; fix the cause and retry:" >&2
   echo "  ./duplex/install.sh $DOT" >&2
   exit 1
 fi
 
-echo "=== Final cleanup ==="
+# Comprehensive post-install verification (never report success if unhealthy).
+"${SSH_CMD[@]}" "DUPLEX_SHA='$DUPLEX_SHA' HEY_SHA='$HEY_SHA' sh -se" <<'VERIFY'
+set -eu
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+CHROOT=/data/rootdot/muse/root
+
+# 1. Binary checksums and zero bind mounts.
+ep=$(pidof echod 2>/dev/null | awk '{ print $1 }' || true)
+[ -n "$ep" ] || { echo "ERROR: echod is not running" >&2; exit 1; }
+[ "$(sha256sum "/proc/$ep/exe" | awk '{ print $1 }')" = "$DUPLEX_SHA" ] || { echo "ERROR: running echod checksum mismatch" >&2; exit 1; }
+[ "$(sha256sum /usr/local/bin/echod | awk '{ print $1 }')" = "$DUPLEX_SHA" ] || { echo "ERROR: on-flash echod checksum mismatch" >&2; exit 1; }
+[ "$(sha256sum /usr/local/bin/hey-muse | awk '{ print $1 }')" = "$HEY_SHA" ] || { echo "ERROR: hey-muse checksum mismatch" >&2; exit 1; }
+pidof hey-muse >/dev/null 2>&1 || { echo "ERROR: hey-muse is not running" >&2; exit 1; }
+[ "$(grep -c ' /usr/local/bin/echod ' /proc/mounts || true)" -eq 0 ] || { echo "ERROR: unexpected bind mount on /usr/local/bin/echod" >&2; exit 1; }
+
+# 2. Wake word readiness in echod.log.
+n=0
+wok=0
+while [ "$n" -lt 30 ]; do
+  if grep -q 'wake word ready.*id=hey_muse' /data/techo5-linux/echod.log 2>/dev/null; then
+    wok=1
+    break
+  fi
+  sleep 1
+  n=$((n + 1))
+done
+[ "$wok" -eq 1 ] || { echo "ERROR: wake word ready line for hey_muse not found in echod.log" >&2; exit 1; }
+
+# 3. Half-duplex default check (full-duplex opt-in flag must NOT be present).
+if [ -e "$CHROOT/etc/muse-full-duplex.enabled" ]; then
+  echo "ERROR: expected half-duplex default, but $CHROOT/etc/muse-full-duplex.enabled exists" >&2
+  exit 1
+fi
+
+# 4. Voice listener, continuous-call bridge, and socket checks.
+netstat -ltn 2>/dev/null | grep -q '127\.0\.0\.1:8792 ' || { echo "ERROR: voice listener 127.0.0.1:8792 not listening" >&2; exit 1; }
+netstat -ltn 2>/dev/null | grep -q '127\.0\.0\.1:8765 ' || { echo "ERROR: scheduler 127.0.0.1:8765 not listening" >&2; exit 1; }
+[ -S "$CHROOT/run/musegadget/duplex.sock" ] || { echo "ERROR: duplex.sock missing" >&2; exit 1; }
+[ -e /run/muse-duplex.enabled ] || { echo "ERROR: /run/muse-duplex.enabled missing" >&2; exit 1; }
+
+# 5. Actual Muse registration, dot.list, and clock validity.
+chroot "$CHROOT" /usr/bin/python3 -IB - <<'PY'
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(5)
+s.connect("/run/musegadget/musegadget.sock")
+s.sendall(json.dumps(dict(op="muse_name")).encode() + b"\n")
+resp = json.loads(s.makefile().readline())
+if not resp.get("ok") or not resp.get("muse_name"):
+    raise SystemExit(f"ERROR: Muse registration check failed: {resp}")
+print("Muse registration OK:", resp["muse_name"])
+
+sys.path.insert(0, "/usr/lib/python3.14/site-packages")
+import dot_runtime
+dot_runtime.drop_privileges()
+r = dot_runtime.controls().run("dot.list", {})
+if not r.get("ok"):
+    raise SystemExit(f"ERROR: dot.list failed: {r}")
+if not r.get("payload", {}).get("clock_valid"):
+    raise SystemExit("ERROR: dot.list reports clock_valid=false")
+print("dot.list OK, clock_valid=true")
+PY
+
+echo "VERIFY_ALL_OK mode=half-duplex"
+VERIFY
+
 if ! "${SSH_CMD[@]}" 'sh -se' <<'DOTSH'
 set -eu
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -759,16 +975,17 @@ for d in /data/rootdot/stage /data/rootdot/config; do
     rm -rf "$d"
   fi
 done
-echo "staging directories removed"
+rm -f /data/rootdot/.muse-install-tx
+echo "staging directories and transaction marker removed"
 DOTSH
 then
-  echo "WARNING: final cleanup failed; remove /data/rootdot/stage and /data/rootdot/config manually." >&2
+  echo "WARNING: final cleanup failed; remove /data/rootdot/stage, /data/rootdot/config, and /data/rootdot/.muse-install-tx manually." >&2
 fi
 
 echo
-echo "Muse Dot installed on $DOT (standalone + permanent full-duplex)."
-echo "  echod checksum: $ECHOD_SHA"
+echo "Muse Dot installed on $DOT (standalone + continuous calls, half-duplex default)."
+echo "  echod checksum: $DUPLEX_SHA"
+echo "  optional full-duplex opt-in: touch /data/rootdot/muse/root/etc/muse-full-duplex.enabled"
 echo "  stock TECHO5 backup + rollback: /data/rootdot/backup/rollback-stock.sh"
-echo "  standalone/full-duplex rollback: /data/rootdot/muse/rollback.sh"
-echo "Next: power off the pairing host, then verify Hey Muse wake, interruption,"
-echo "goodbye hangup, a local timer/alarm, and a controlled reboot."
+echo "  standalone/runtime rollback:    /data/rootdot/muse/rollback.sh"
+echo "Next: power off the pairing host, then run docs/fresh-device-testing.md checks."

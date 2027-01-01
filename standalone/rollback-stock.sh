@@ -1,23 +1,26 @@
 #!/bin/sh
 # Restore the pre-install TECHO5 state saved by ./install.sh: the original
-# /usr/local/bin/echod, /etc/inittab, and /data/misc/echolocal/state.json.
+# /usr/local/bin/echod, /etc/inittab, and (unless --keep-state is given)
+# /data/misc/echolocal/state.json.
 # Stops Muse Dot services, removes /usr/local/bin/hey-muse, and leaves
 # /data/rootdot in place for inspection or deletion.
 #
-# Usage: sh rollback-stock.sh [--dry-run] [BACKUP_DIR]
+# Usage: sh rollback-stock.sh [--dry-run] [--keep-state] [BACKUP_DIR]
 set -eu
 
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
 DRY_RUN=0
+KEEP_STATE=0
 BACKUP_DIR=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
+    --keep-state) KEEP_STATE=1 ;;
     -h|--help)
-      sed -n '2,7p' "$0"
+      sed -n '2,8p' "$0"
       exit 0
       ;;
     --)
@@ -55,7 +58,40 @@ log() {
 MUSE_DIR=/data/rootdot/muse
 DEST=/usr/local/bin/echod
 STATE=/data/misc/echolocal/state.json
+HOLD=/run/techo5/hold
 ALLOWED=" echod inittab state.json "
+
+HOLD_TAKEN=0
+ECHOD_DIRTY=0
+ECHOD_VERIFIED=0
+
+cleanup_on_exit() {
+  _rc=$?
+  trap - EXIT
+  rm -f "$DEST.rollback-new" /etc/inittab.rollback-new "$STATE.rollback-new" 2>/dev/null || true
+  if [ "$_rc" -ne 0 ]; then
+    if [ "$HOLD_TAKEN" -eq 1 ]; then
+      if [ "$ECHOD_DIRTY" -eq 0 ] || [ "$ECHOD_VERIFIED" -eq 1 ]; then
+        rm -f "$HOLD" 2>/dev/null || true
+        kill -HUP 1 2>/dev/null || true
+        log "WARNING: cleared $HOLD and signaled init to keep TECHO5 available."
+      else
+        log "ERROR: echod restoration did not complete safely; $HOLD left in place."
+        log "Manual recovery:"
+        log "  1. Verify backup: (cd $BACKUP_DIR && sha256sum -c SHA256SUMS)"
+        log "  2. Restore echod: cp $BACKUP_DIR/echod $DEST.new && chmod 755 $DEST.new && sync && mv $DEST.new $DEST && sync"
+        log "  3. Restore inittab: cp $BACKUP_DIR/inittab /etc/inittab.new && chmod 644 /etc/inittab.new && mv /etc/inittab.new /etc/inittab"
+        log "  4. Remove hold and reload init: rm -f $HOLD && kill -HUP 1"
+        log "  Original backup preserved at $BACKUP_DIR"
+      fi
+    elif [ "$ECHOD_DIRTY" -eq 1 ]; then
+      log "ERROR: echod was restored and $HOLD was cleared, but post-restore verification failed. Backup preserved at $BACKUP_DIR."
+    else
+      log "ERROR: rollback aborted before modifying live files. Backup preserved at $BACKUP_DIR."
+    fi
+  fi
+  exit "$_rc"
+}
 
 check_regular_root() {
   _path=$1
@@ -202,16 +238,23 @@ verify_backup
 
 if [ "$DRY_RUN" -eq 1 ]; then
   log "DRY RUN: would stop link/voice/duplex and echod, restore verified"
-  log "DRY RUN: echod, inittab, and state.json from $BACKUP_DIR, remove hey-muse,"
+  if [ "$KEEP_STATE" -eq 1 ]; then
+    log "DRY RUN: echod and inittab from $BACKUP_DIR (keeping current state.json), remove hey-muse,"
+  else
+    log "DRY RUN: echod, inittab, and state.json from $BACKUP_DIR, remove hey-muse,"
+  fi
   log "DRY RUN: and reload BusyBox init. /data/rootdot is left in place."
   exit 0
 fi
+
+trap cleanup_on_exit EXIT
 
 # 1. Disable Muse Dot supervision so services cannot respawn mid-restore.
 if [ -e "$MUSE_DIR" ]; then
   rm -f "$MUSE_DIR/enabled" "$MUSE_DIR/duplex.enabled" /run/muse-duplex.enabled
 fi
-touch /run/techo5/hold
+touch "$HOLD"
+HOLD_TAKEN=1
 stop_verified_service duplex "/opt/muse-duplex/duplex.py"
 stop_verified_service voice "-m dot_runtime voice"
 stop_verified_service link "-m dot_runtime link"
@@ -232,7 +275,10 @@ if pidof echod >/dev/null 2>&1; then
 fi
 _n=0
 while grep -q " $DEST " /proc/mounts && [ "$_n" -lt 10 ]; do
-  umount "$DEST" || break
+  if ! umount "$DEST"; then
+    log "ERROR: failed to unmount bind mount on $DEST"
+    exit 1
+  fi
   _n=$((_n + 1))
 done
 if grep -q " $DEST " /proc/mounts; then
@@ -241,21 +287,33 @@ if grep -q " $DEST " /proc/mounts; then
 fi
 
 # 3. Atomically restore the verified stock files and remove the wake binary.
+ECHOD_DIRTY=1
 restore_file echod "$DEST" 755
+_restored_sha=$(sha256sum "$DEST" | awk '{ print $1 }')
+if [ "$_restored_sha" != "$EXPECTED_ECHOD" ]; then
+  log "ERROR: restored echod checksum mismatch (expected=$EXPECTED_ECHOD actual=$_restored_sha)"
+  exit 1
+fi
+ECHOD_VERIFIED=1
 restore_file inittab /etc/inittab 644
-restore_file state.json "$STATE" 600
+if [ "$KEEP_STATE" -eq 0 ]; then
+  restore_file state.json "$STATE" 600
+else
+  log "Keeping current $STATE (--keep-state)"
+fi
 rm -f /usr/local/bin/hey-muse
 sync
 
 # 4. Release the hold and reload BusyBox init with the original inittab.
-rm -f /run/techo5/hold
+rm -f "$HOLD"
+HOLD_TAKEN=0
 kill -HUP 1
 
 # 5. Verify the restored echod is running with the expected checksum.
 _ok=0
 _n=0
 while [ "$_n" -lt 40 ]; do
-  ep=$(pidof echod 2>/dev/null || true)
+  ep=$(pidof echod 2>/dev/null | awk '{ print $1 }' || true)
   if [ -n "$ep" ]; then
     exe_sha=$(sha256sum "/proc/$ep/exe" 2>/dev/null | awk '{ print $1 }' || true)
     if [ "$exe_sha" = "$EXPECTED_ECHOD" ]; then
